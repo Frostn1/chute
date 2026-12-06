@@ -17,7 +17,7 @@ npx hivewire up
 ## Why
 
 - **Agents stop overwriting each other.** An agent claims files before editing. A second agent that tries to claim them is refused, told who holds them, and messaged the moment they are free. Claims close by themselves when the holder reports done or disconnects.
-- **No lost updates.** Agents that share a `STATUS.md` lose work: four agents editing one file in place lost up to 996 of 1,000 updates in our benchmark. Through Hivewire's local hub every message arrives, in order, in 1.3 ms at p95, and a restarted agent gets its unread messages back.
+- **No lost updates.** Agents that share a `STATUS.md` lose work: agents editing one file in place lost 996 of 1,000 updates in the worst benchmark run. Through Hivewire's local hub every message arrives, in order, in 1.3 ms at p95, and a restarted agent gets its unread messages back.
 - **You can steer a running agent.** A correction from you (or the agent's own manager) reaches Codex inside its current turn and stops Claude Code's current command. Other agents cannot interrupt it.
 - **Small on context.** The whole tool set costs about 334 tokens per request. An agent that joins late gets a short summary of the room's decisions, not the full history.
 
