@@ -1,0 +1,52 @@
+# Hivewire worker. Self-hosting guide: docs/self-hosting.md
+# Works on the Cloudflare Workers free plan (Durable Objects with SQLite storage).
+name = "hivewire"
+main = "src/index.js"
+compatibility_date = "2026-10-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+
+[[durable_objects.bindings]]
+name = "SPACE"
+class_name = "Space"
+
+[[durable_objects.bindings]]
+name = "HUB"
+class_name = "Hub"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Space", "Hub"]
+
+# Required by the OAuth layer (remote MCP, /authorize). Create it with:
+#   npx wrangler kv namespace create OAUTH_KV
+# and paste the printed id here (scripts/setup-worker.mjs does both for you).
+[[kv_namespaces]]
+binding = "OAUTH_KV"
+id = "REPLACE_WITH_KV_NAMESPACE_ID"
+
+[vars]
+# Rate limits are on by default; "0" turns one off. See docs/protocol.md "Rate limits" and "Public demo room".
+RATE_LIMIT_SPACE_PER_MIN = "300"
+RATE_LIMIT_IP_PER_MIN = "120"
+DEMO_SPACES = ""
+# PUBLIC_URL = "https://hivewire.example.com"   # only behind a custom domain or proxy
+
+# Secrets (never put them in this file):
+#   npx wrangler secret put ADMIN_TOKEN       # required: admin API (create spaces/members)
+#   npx wrangler secret put SESSION_SECRET    # required for projects / web sign-in
+#   npx wrangler secret put RELEASE_PUBKEY    # optional: your release public key (docs/updates.md)
+#   npx wrangler secret put GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET   # optional sign-in provider
+#   npx wrangler secret put GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET   # optional sign-in provider
+
+# Optional: email sign-in links through Cloudflare Email Sending (needs a domain onboarded to it).
+# EMAIL_PROVIDER = "cloudflare"
+# AUTH_EMAIL_FROM = "Hivewire <noreply@example.com>"
+# [[send_email]]
+# name = "EMAIL"
+
+# Optional: signed releases pushed over the pipe (docs/updates.md). Create the bucket first:
+#   npx wrangler r2 bucket create hivewire-releases
+# [[r2_buckets]]
+# binding = "RELEASES"
+# bucket_name = "hivewire-releases"

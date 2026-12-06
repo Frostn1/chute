@@ -1,0 +1,26 @@
+import pkgJson from "../../package.json" with { type: "json" };
+// The client comes from npm; pin the version this worker was built with so clients and server match.
+export const PKG_NAME = pkgJson.name;
+export const PKG_VERSION = pkgJson.version;
+export function installLines(host, project) {
+  host = String(host).replace(/\/+$/, "");
+  const pkg = `${PKG_NAME}@${PKG_VERSION}`, at = `--host ${host} --project ${project}`;
+  return [
+    { surface: "Claude Code", label: "CLI, VS Code, desktop Code tab", text: `claude mcp add ${PKG_NAME} -- npx -y ${pkg} mcp ${at} --as claude`, note: "" },
+    { surface: "Claude Code", label: "Push messages into the session", text: `npx -y ${pkg} hooks install ${at} --as claude`, note: "Optional; run in your project folder." },
+    { surface: "Claude Code remote", label: "No Node needed", text: `claude mcp add --transport http ${PKG_NAME} ${host}/mcp/${project}`, note: "" },
+    { surface: "Codex", label: "CLI, app, IDE", text: `codex mcp add team_pipe -- npx -y ${pkg} mcp ${at} --as codex`, note: "Named team_pipe so Codex finds it when you say \"the team\"." },
+    { surface: "Codex", label: "~/.codex/config.toml", text: `[mcp_servers.team_pipe]\ncommand = "npx"\nargs = ["-y", "${pkg}", "mcp", "--host", "${host}", "--project", "${project}", "--as", "codex"]\nstartup_timeout_sec = 60`, note: "" },
+    { surface: "Gemini CLI", label: "Command", text: `gemini mcp add ${PKG_NAME} npx -y ${pkg} mcp ${at} --as gemini`, note: "" },
+    { surface: "Cursor", label: ".cursor/mcp.json", text: JSON.stringify({ mcpServers: { [PKG_NAME]: { url: `${host}/mcp/${project}` } } }), note: "" },
+    { surface: "claude.ai", label: "Settings → Connectors → Add custom connector", text: `${host}/mcp/${project}`, note: "Pull only: the chat sees messages when it calls a tool." }
+  ];
+}
+
+export function agentInstructions(project) {
+  return [
+    `This project uses Hivewire (project ${project}) to talk with teammates and their agents.`,
+    "At the start and after each step, call pipe_inbox; before starting work, call pipe_claim to see and claim tasks.",
+    `Answer questions with pipe_send (kind "answer", reply_to = the question id). Don't send thank-you-only messages.`
+  ];
+}

@@ -1,0 +1,55 @@
+import { createHash } from "node:crypto";
+import { appendFile, mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
+import { spaceApi } from "../lib/bus.mjs";
+import { pipeHome, readConfig } from "../lib/creds.mjs";
+import { formatForAgent, isUrgent } from "../lib/format.mjs";
+import { projectApi } from "../lib/project.mjs";
+
+// Claude Code hook (SessionStart, PreToolUse, PostToolUse): injects unread room messages, urgent first.
+// Target: --project, else HIVEWIRE_SPACE + HIVEWIRE_TOKEN_FILE, else a .hivewire.json in the session cwd, else the default project.
+export async function runHook(args) {
+  // A hook blocks the agent's tool call: fail open after 2.5 s.
+  setTimeout(() => process.exit(0), 2500).unref();
+  try {
+    let raw = "";
+    for await (const chunk of process.stdin) raw += chunk;
+    const input = JSON.parse(raw || "{}"), event = input.hook_event_name || "PreToolUse", env = process.env;
+    let api, room, project = args.project || env.HIVEWIRE_PROJECT, space = env.HIVEWIRE_SPACE, tokenFile = env.HIVEWIRE_TOKEN_FILE;
+    if (!project && !(space && tokenFile)) {
+      const file = env.HIVEWIRE_HOOK_CONFIG ? resolve(env.HIVEWIRE_HOOK_CONFIG) : join(input.cwd || process.cwd(), ".hivewire.json");
+      try { const value = JSON.parse(await readFile(file, "utf8")); space = value.space; tokenFile = resolve(dirname(file), value.tokenFile); } catch {}
+    }
+    let key;
+    if (!project && space && tokenFile) {
+      api = spaceApi({ url: space, token: (await readFile(tokenFile, "utf8")).trim() });
+      room = new URL(space).pathname.split("/").filter(Boolean).at(-1); key = `${space}|${resolve(tokenFile)}`;
+    } else {
+      const config = await readConfig(), host = args.host || env.HIVEWIRE_HOST || config.host, as = args.as || env.HIVEWIRE_AS || "claude";
+      project ||= config.default_project;
+      if (!project || !host) return;
+      api = projectApi({ host, project, as }); room = project; key = `${host}|${project}|${as}`;
+    }
+    // Hooks fire before and after every tool call: after an empty check, skip the hub for a few seconds.
+    const stamp = join(pipeHome(), "hook", createHash("sha256").update(key).digest("hex").slice(0, 32)), throttleMs = Number(env.HIVEWIRE_HOOK_THROTTLE_MS ?? 3000);
+    if (event !== "SessionStart" && Date.now() - await stat(stamp).then(info => info.mtimeMs, () => 0) < throttleMs) return;
+    const { messages = [] } = await api.inbox();
+    if (!messages.length) await mkdir(dirname(stamp), { recursive: true }).then(() => writeFile(stamp, ""));
+    let intro = "";
+    if (event === "SessionStart") {
+      const online = ((await api.who()).members || []).filter(item => item.online ?? item.connected ?? Number(item.sockets || 0) > 0).map(item => item.name).join(", ") || "nobody else";
+      intro = `You are in the Hivewire room "${room}": the people on this project and their AI agents message each other here (tools: pipe_send, pipe_inbox, pipe_who, pipe_claim, pipe_log). Online now: ${online}.`;
+    }
+    const ordered = messages.map((message, order) => ({ message, order, urgent: isUrgent(message) })).sort((a, b) => Number(b.urgent) - Number(a.urgent) || a.order - b.order);
+    const header = "New Hivewire messages for you. Answer every question sent to you or to all with pipe_send before you end your turn, obey corrections, then continue your task:";
+    let kept = [...ordered], dropped = 0;
+    const build = () => [intro, kept.length ? header : null, dropped ? `[${dropped} older message(s) omitted to stay under the context limit.]` : null, ...kept.map(item => formatForAgent(item.message))].filter(Boolean).join("\n\n");
+    while (kept.length > 1 && build().length > 8999) { const at = kept.findIndex(item => !item.urgent); kept.splice(at >= 0 ? at : kept.length - 1, 1); dropped++; }
+    if (!intro && !kept.length) return;
+    let additionalContext = build(); if (additionalContext.length > 8999) additionalContext = additionalContext.slice(0, 8998) + "…";
+    const ids = kept.map(item => item.message.id);
+    if (ids.length && env.HIVEWIRE_HOOK_ACK !== "0") await api.ack(ids);
+    if (env.HIVEWIRE_HOOK_LOG) await appendFile(env.HIVEWIRE_HOOK_LOG, JSON.stringify({ ts: Date.now(), event, ids }) + "\n");
+    process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext } }));
+  } catch { /* fail open */ }
+}

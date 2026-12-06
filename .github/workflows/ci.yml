@@ -1,0 +1,64 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            worker/package-lock.json
+      - run: npm ci
+      - run: npm ci
+        working-directory: worker
+      - name: Lint
+        run: npm run lint
+      - name: Unit tests
+        run: npm test
+      - name: Worker tests
+        run: npm run test:worker
+      - name: Worker bundles
+        run: npx wrangler deploy --dry-run --outdir .wrangler/dry
+        working-directory: worker
+      - name: Package contents
+        run: npm pack --dry-run
+
+  # Optional: the hub-vs-files benchmark (bench/README.md). Quick mode, never blocks a merge;
+  # do not mark it as a required check. CI runners are shared VMs, so treat its numbers as a smoke
+  # test only; bench/RESULTS.md comes from a full run on a labelled machine.
+  bench:
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Benchmark (quick)
+        run: node bench/run.mjs --quick --out bench/results-ci && node bench/correctness.mjs --updates 100 --out bench/results-ci
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bench-results
+          path: bench/results-ci/
