@@ -7,7 +7,7 @@ Signed launcher releases are optional. With the shipped placeholder public key, 
 Generate your own Ed25519 key outside the repository:
 
 ```sh
-chute release keygen --out <path outside repo>
+npx -y chute-cli release keygen --out <path outside repo>
 ```
 
 The command refuses to write inside the current directory or over an existing file, writes the private key with mode 0600, and prints the public key. Then:
@@ -31,12 +31,12 @@ Invalid signatures, unsafe paths, hash mismatches, missing files, failed health 
 ## Build and publish
 
 ```sh
-chute release build --version 1.2.0 --from staged-app --out dist
-chute release publish --host HOST --admin-token-file admin.txt \
+npx -y chute-cli release build --version 1.2.0 --from staged-app --out dist
+npx -y chute-cli release publish --host HOST --admin-token-file admin.txt \
   --key <private-key.pem> --version 1.2.0 --space team --from staged-app
-chute notes publish --host HOST --admin-token-file admin.txt \
+npx -y chute-cli notes publish --host HOST --admin-token-file admin.txt \
   --key <private-key.pem> --space team --file notes.md --version 4
-chute notes show --space HOST/space/team --token-file member.txt
+npx -y chute-cli notes show --space HOST/space/team --token-file member.txt
 ```
 
 The publish flow uploads the bundle and release metadata, then selects a version for a space and channel. To undo selection, use `POST /admin/space/<s>/release` with `{"channel":"stable","version":"<v>"}`. Clients ignore versions not greater than the current one, so a release that passed health checks but is faulty requires a higher fixed version.

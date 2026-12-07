@@ -47,7 +47,7 @@ export default function create(ctx) {
         writeFileSync(file, rules);
         args.push("--append-system-prompt-file", q(file));
       }
-      const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(CLAUDE|ANTHROPIC|USE_\w*OAUTH)/i.test(key)));
+      const env = claudeEnv(process.env);
       if (ctx.options.configDir) env.CLAUDE_CONFIG_DIR = ctx.options.configDir.replace(/\\/g, "/"); // forward slashes work everywhere and survive shell quoting
       const testBin = ctx.options.claudeBin;
       proc = spawn(testBin ? process.execPath : "claude", testBin ? [testBin, ...args] : args, { cwd: ctx.cwd, env, shell: testBin ? false : process.platform === "win32", stdio: ["pipe", "pipe", "pipe"] });
@@ -73,4 +73,11 @@ export default function create(ctx) {
     async stop() { killTree(proc); }
   };
 }
+// When "chute run" is started from inside a Claude Code session, that session's markers (CLAUDECODE, CLAUDE_CODE_ENTRYPOINT,
+// CLAUDE_CODE_SSE_PORT, ...) leak into the child, which then behaves as a nested session (refuses to start or attaches to
+// the parent's IDE). Strip those. Keep what the user set to choose auth and endpoint: ANTHROPIC_* (API key, base URL,
+// auth token, model), CLAUDE_CODE_USE_BEDROCK/VERTEX/..., CLAUDE_CODE_OAUTH_TOKEN, CLAUDE_CONFIG_DIR.
+const SESSION_VAR = /^(CLAUDECODE|CLAUDE_CODE_\w+|CLAUDE_AGENT_SDK\w*)$/i;
+const USER_VAR = /^CLAUDE_CODE_(USE_\w+|OAUTH_TOKEN|SKIP_\w+_AUTH|API_KEY_HELPER_TTL_MS|CLIENT_CERT|CLIENT_KEY\w*|MAX_OUTPUT_TOKENS|SUBAGENT_MODEL|EXTRA_BODY)$/i;
+export function claudeEnv(source) { return Object.fromEntries(Object.entries(source).filter(([key]) => !SESSION_VAR.test(key) || USER_VAR.test(key))); }
 function extractText(content) { if (typeof content === "string") return content; return (content || []).filter(item => item.type === "text").map(item => item.text).join("\n"); }

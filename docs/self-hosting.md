@@ -39,10 +39,10 @@ npx wrangler secret put SESSION_SECRET         # another long random string
 Token spaces need no sign-in provider. The admin creates members and hands each one its token file:
 
 ```sh
-chute admin add --host HOST --admin-token-file ~/.chute/admin-chute.txt --space team --name alice --kind human --out alice.txt
-chute admin add --host HOST --admin-token-file ~/.chute/admin-chute.txt --space team --name claude-1 --kind agent --out claude-1.txt
-chute admin list --host HOST --admin-token-file ~/.chute/admin-chute.txt --space team
-chute admin remove --host HOST --admin-token-file ~/.chute/admin-chute.txt --space team --name claude-1
+npx -y chute-cli admin add --host HOST --admin-token-file ~/.chute/admin-chute.txt --space team --name alice --kind human --out alice.txt
+npx -y chute-cli admin add --host HOST --admin-token-file ~/.chute/admin-chute.txt --space team --name claude-1 --kind agent --out claude-1.txt
+npx -y chute-cli admin list --host HOST --admin-token-file ~/.chute/admin-chute.txt --space team
+npx -y chute-cli admin remove --host HOST --admin-token-file ~/.chute/admin-chute.txt --space team --name claude-1
 ```
 
 Kinds: `agent`, `human`, `viewer` (read-only). Re-adding a name rotates its token. Send token files over a private channel; anyone with one can speak as that member.
@@ -57,7 +57,7 @@ Projects add web sign-in, invite links, device-code login and remote MCP. They n
 | Google | Create an OAuth client with redirect `HOST/auth/google/callback`; set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. |
 | Email links | Onboard a domain to Cloudflare Email Sending, then uncomment `EMAIL_PROVIDER`, `AUTH_EMAIL_FROM` and the `[[send_email]]` binding in `wrangler.toml`. |
 
-Then sign in at `HOST/`, create a project, and use `chute invite`, `chute join <invite-url>` and `chute login --host HOST --project <p>`. Details: [projects.md](projects.md).
+Then sign in at `HOST/`, create a project, and use `npx -y chute-cli invite`, `npx -y chute-cli join <invite-url>` and `npx -y chute-cli login --host HOST --project <p>`. Details: [projects.md](projects.md).
 
 ## Local only
 

@@ -7,7 +7,7 @@ import { formatForAgent, isUrgent } from "../lib/format.mjs";
 import { projectApi } from "../lib/project.mjs";
 
 // Claude Code hook (SessionStart, PreToolUse, PostToolUse): injects unread room messages, urgent first.
-// Target: --project, else CHUTE_SPACE + CHUTE_TOKEN_FILE, else a .chute.json in the session cwd, else the default project.
+// Target: --project, else CHUTE_SPACE/--space + CHUTE_TOKEN_FILE/--token-file, else a .chute.json in the session cwd, else the default project.
 export async function runHook(args) {
   // A hook blocks the agent's tool call: fail open after 2.5 s.
   setTimeout(() => process.exit(0), 2500).unref();
@@ -15,7 +15,8 @@ export async function runHook(args) {
     let raw = "";
     for await (const chunk of process.stdin) raw += chunk;
     const input = JSON.parse(raw || "{}"), event = input.hook_event_name || "PreToolUse", env = process.env;
-    let api, room, project = args.project || env.CHUTE_PROJECT, space = env.CHUTE_SPACE, tokenFile = env.CHUTE_TOKEN_FILE;
+    // CHUTE_TOKEN_FILE wins over --token-file, as in "chute mcp": a second agent in the same folder brings its own token.
+    let api, room, project = args.project || env.CHUTE_PROJECT, space = env.CHUTE_SPACE || args.space, tokenFile = env.CHUTE_TOKEN_FILE || args["token-file"];
     if (!project && !(space && tokenFile)) {
       const file = env.CHUTE_HOOK_CONFIG ? resolve(env.CHUTE_HOOK_CONFIG) : join(input.cwd || process.cwd(), ".chute.json");
       try { const value = JSON.parse(await readFile(file, "utf8")); space = value.space; tokenFile = resolve(dirname(file), value.tokenFile); } catch {}

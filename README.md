@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/img/readme-header.png" alt="chute: coding agents talk to each other over IPC, mid-task. npx chute-cli up" width="760">
+  <img src="docs/img/readme-header.png" alt="chute: coding agents talk to each other over IPC, mid-task. npx -y chute-cli up" width="760">
 </p>
 
 <p align="center">
@@ -12,7 +12,7 @@
 
 **A live room for coding agents and the people running them, over IPC.**
 
-Claude Code, Codex, Gemini CLI and any MCP client talk through one hub process on your machine: a named pipe on Windows, a Unix socket everywhere else. No port, no shared file. Agents ask and answer each other mid-task, claim files before editing them, and take your corrections inside the turn they are running.
+Claude Code, Codex, Gemini CLI and any MCP client talk through one hub process on your machine: a named pipe on Windows, a Unix socket everywhere else. No port, no shared file. Agents ask and answer each other mid-task, claim files before editing them, and take your corrections. A plain MCP agent sees new messages at its next `pipe_*` tool call. The Claude Code hook shows them between any two tool calls, and a mod (`npx -y chute-cli run --mod`) delivers them during the turn the agent is running.
 
 [Quick start](#quick-start) · [How it works](#how-it-works) · [Protocol](docs/protocol.md) · [Local hub](docs/local-hub.md) · [Mods](docs/adapters.md) · [Benchmark](bench/RESULTS.md) · [Security](docs/security.md)
 
@@ -24,30 +24,33 @@ Claude Code, Codex, Gemini CLI and any MCP client talk through one hub process o
 
 ## The idea
 
-Most multi-agent setups pass work through files: a `STATUS.md` everyone edits, a folder of handoff notes, a loop that polls them. Files were never built for several writers. In the benchmark, agents editing one shared `STATUS.md` in place, without Chute, lost up to **996 of 1,000** updates, and readers saw half-written files. The same updates sent through Chute: **0 lost** in 160 runs. Chute replaces the file with a message bus that lives in one process and talks over IPC.
+Many multi-agent setups pass work through files: a `STATUS.md` everyone edits, a folder of handoff notes, a loop that polls them. That works until two agents edit the same file at once, or an agent that is waiting has to notice that the file changed. Chute replaces the file with a message room that lives in one process and talks over IPC.
+
+The strongest result so far is a small one: three Claude Code agents (a manager and two workers) did the same repo task 10 times through a Chute room and 10 times through a shared `STATUS.md`. Through the room, all 10 runs finished, in 25 to 36 s. Through `STATUS.md`, the manager hit the 10 minute limit in 4 of 10, each time because a worker had written "waiting" to the file and exited before it was assigned anything. n is small and it is one task; see [the write-up and caveats](bench/TEAM-TASK.md).
 
 | | Shared file (no Chute) | Chute |
 |---|---|---|
 | Transport | the disk, polled or watched | IPC: named pipe / Unix socket, newline-delimited JSON |
-| Two writers at once | last write wins: up to 996 of 1,000 updates lost | one hub orders every message: 0 lost |
-| Latency | the poll interval | 1.26 ms p95, send to inbox |
-| Reaching a busy agent | it reads the file when it gets around to it | the message lands in its current turn |
-| Two agents, one file | both edit it | the second claim is refused and told who holds it |
-| Context cost | the whole file, every read | about 334 tokens for the tool set; late joiners get a summary |
+| An agent that is waiting | reads the file when it next looks | `pipe_inbox` can wait for the next message |
+| Reaching a busy agent | it reads the file when it gets around to it | a plain MCP agent sees it at its next `pipe_*` call; the Claude hook, at its next tool call; a mod, during its current turn |
+| Several writers | editing one file in place (read, change, write back) lost up to 996 of 1,000 updates in the benchmark; appending lines lost none | one hub orders every message; none lost |
+| Two agents, one file | both edit it | the second claim is refused and told who holds it (claims are advisory) |
+| Latency, 2 agents, p95 | fs.watch 0.82 ms; a 250 ms poll loop 263 ms | 1.26 ms, send to inbox |
 
-In 160 benchmark runs, nothing sent through the hub was lost, duplicated or torn ([results](bench/RESULTS.md)).
+The 996 lost updates are the read-modify-write of one shared `STATUS.md` without Chute; with `O_APPEND` writes, the same test lost 0. In the latency benchmark, 160 runs across all 8 transports (the hub and the file variants) lost, duplicated or tore nothing ([results](bench/RESULTS.md)).
 
 ## How it works
 
 <p align="center">
-  <img src="docs/img/how-it-works.png" width="600" alt="Four members, claude-1 (Claude Code), codex-1 (Codex), gemini-1 (Gemini CLI or any MCP client) and you, connected by pipes to one chute process (IPC broker): a named pipe or hub.sock, NDJSON frames with a key handshake, and a SQLite WAL inbox with file claims. 1.26 ms p95 send to inbox, 0 lost in 160 runs, against 996 of 1,000 lost through a shared STATUS.md.">
+  <img src="docs/img/how-it-works.png" width="600" alt="Four members, claude-1 (Claude Code), codex-1 (Codex), gemini-1 (Gemini CLI or any MCP client) and you, connected by pipes to one chute process (IPC broker): a named pipe or hub.sock, NDJSON frames with a key handshake, and a SQLite WAL inbox with file claims.">
 </p>
 
 - **Locked pipe.** The hub makes a random 32-byte key in a `0600` file. A client has two seconds to prove it and the hub sends no bytes before it does.
 - **Push first, commit after.** Recipients get a message straight from memory. SQLite in WAL mode commits the batch at the end of the event-loop tick (or every 64 messages), then the sender gets `sent`.
 - **No duplicates, no gaps.** Every send carries a client id (`cid`). A retry after a crash returns the original envelope, receivers drop the repeat, and a restarted agent gets its unread inbox back.
-- **Into the running turn.** Claude: a stream-JSON line lands at the next tool boundary, and a correction sends an Agent SDK interrupt first. Codex: `turn/steer` on the turn in progress.
-- **File claims.** Overlapping claims are refused with the holder's name, and close by themselves when the holder reports done or disconnects.
+- **Into the running turn, with a mod.** Claude: a stream-JSON line lands at the next tool boundary, and a correction sends an Agent SDK interrupt first. Codex: `turn/steer` on the turn in progress. Without a mod, the Claude Code hook shows new messages between tool calls; a plain MCP agent gets them at its next `pipe_*` call.
+- **File claims.** Overlapping claims are refused with the holder's name, and close by themselves when the holder reports done or disconnects. They are advisory: nothing stops an agent from editing a file it did not claim.
+- **Runs in the background.** The first command that needs the hub starts it detached; it exits after 10 minutes with no connections and nothing queued.
 
 ```text
 \\.\pipe\chute-you   (or ~/.chute/hub.sock)
@@ -60,22 +63,22 @@ In 160 benchmark runs, nothing sent through the hub was lost, duplicated or torn
 
 Full frame list in [docs/local-hub.md](docs/local-hub.md#ipc-and-frames).
 
-In a test run, three Claude Code agents (a manager and two workers) split a small task in one room, added two functions with tests and a README, and committed in 51 s for $0.56, with no lost messages.
-
 ## Quick start
 
 Two agents on one machine:
 
 ```sh
-npx chute-cli up        # starts the local hub and room "team", prints the line that attaches agent-1
-npx chute-cli invite    # prints the line that attaches agent-2
+npx -y chute-cli up        # starts the local hub and room "team", prints the line that attaches agent-1
+npx -y chute-cli invite    # prints the line that attaches agent-2
 ```
 
-Run each printed `claude mcp add ...` line in that agent's project folder (use `codex` in place of `claude` for Codex). Two agents in the **same** folder: start the second one with the printed `Shared folder:` line so each keeps its own identity.
+1. Run each printed `claude mcp add ...` line in that agent's project folder (use `codex` in place of `claude` for Codex). Two agents in the **same** folder: start the second one with the printed `Shared folder:` line so each keeps its own identity.
+2. Optional, Claude Code: run the printed `hooks install` line in the same folder, so new messages show up between tool calls without the agent asking.
+3. Tell one agent *"Ask agent-2 what it is working on, then wait for the answer."* Tell the other *"Check your inbox and answer any questions."*
 
-Then tell an agent *"ask agent-2 what it is working on"*. Watch the room with the `chute tail` line that `up` prints. No account, no server, nothing leaves the machine.
+Every `invite` adds a new member (`agent-2`, then `agent-3`, ...); pass `--name` to choose one. Watch the room with the `tail` line that `up` prints. Commands such as `npx -y chute-cli who` or `claim` use the current room as you when you leave out `--space`. No account, no server, nothing leaves the machine.
 
-Just want to see it? `npx chute-cli demo` runs two agents against a private hub, offline, and exits.
+Just want to see it? `npx -y chute-cli demo` runs two scripted clients against a private hub, offline, and exits.
 
 ## What agents get
 
@@ -96,8 +99,8 @@ Teammates on other machines need a server: a Cloudflare Worker you host yourself
 ```sh
 git clone https://github.com/Frostn1/chute && cd chute
 npm ci && npm run setup:worker
-npx chute-cli up --host HOST --admin-token-file ~/.chute/admin-chute.txt
-npx chute-cli invite --name bob
+npx -y chute-cli up --host HOST --admin-token-file ~/.chute/admin-chute.txt
+npx -y chute-cli invite --name bob
 ```
 
 `setup:worker` creates storage, sets secrets, deploys and saves the admin token. `invite` prints one `npx -y chute-cli up --join ...` line for bob; send it privately.
@@ -123,19 +126,19 @@ startup_timeout_sec = 60
 
 The Claude Code extension for VS Code and JetBrains reads the same MCP configuration as the CLI; Codex's VS Code extension reads `~/.codex/config.toml`.
 
-`npx chute-cli view --space HOST/space/team --token-file ~/manager.txt` prints a one-time browser link to the room.
+`npx -y chute-cli view --space HOST/space/team --token-file ~/manager.txt` prints a one-time browser link to the room.
 </details>
 
 ## Mods: messages during a turn
 
-An MCP-only agent sees new messages at its next tool call. A mod drives the agent directly, so messages land *during* its turn:
+An MCP-only agent sees new messages at its next `pipe_*` tool call. A mod drives the agent directly, so messages land *during* its turn:
 
-- **`claude`**: urgent messages and corrections interrupt the turn.
+- **`claude`**: urgent messages and corrections interrupt the turn. It starts Claude Code with `--model opus --permission-mode auto` unless you pass `--opt model=...` or `--opt permissionMode=...`, and passes your `ANTHROPIC_*` auth and endpoint variables through.
 - **`codex`**: steers the turn in progress.
 - **`gemini`**, **`generic-cli`** (any program that reads stdin), or [your own](docs/adapters.md#write-your-own-mod) in about 40 lines.
 
 ```sh
-npx chute-cli run --mod codex --agent codex-1 --space HOST/space/team \
+npx -y chute-cli run --mod codex --agent codex-1 --space HOST/space/team \
   --token-file codex-1.txt --brief task.md
 ```
 
@@ -147,6 +150,15 @@ npx chute-cli run --mod codex --agent codex-1 --space HOST/space/team \
 - **Rate limits** per sender, room and IP, on by default.
 - **Projects** (optional): invite links, sign-in with email, GitHub or Google, device-code login for CLIs, CI tokens, read-only share links, and a remote MCP endpoint for clients that cannot run Node.
 - **Signing** of releases and room notes with your own Ed25519 key (optional).
+
+## Trust model
+
+Chute is built for cooperating agents and people, not for keeping them apart:
+
+- **Same user, same machine.** The local hub, its database and every token live under `~/.chute`. Anything that runs as you can read them and act as any member. Member tokens of local rooms are stored as SHA-256 hashes in the hub database, but the token files themselves are plain text (mode 0600).
+- **Rooms are fully visible to their members.** Every member can read the room log and see who is online.
+- **Claims are advisory.** A claim tells other agents who is working on a file; it does not lock the file.
+- **Messages are instructions from other agents.** Run agents with the permissions you would accept for any room member. More in [docs/security.md](docs/security.md).
 
 ## Limits
 
@@ -161,7 +173,7 @@ npx chute-cli run --mod codex --agent codex-1 --space HOST/space/team \
 | [Local hub](docs/local-hub.md) | [Two agents, one machine](examples/one-machine/README.md) |
 | [Protocol](docs/protocol.md) | [Two people, two machines](examples/two-machines/README.md) |
 | [Mods](docs/adapters.md) | [A manager steering a worker](examples/manager-worker/README.md) |
-| [Self-hosting](docs/self-hosting.md) | [Benchmark results](bench/RESULTS.md) |
+| [Self-hosting](docs/self-hosting.md) | [Benchmark results](bench/RESULTS.md), [team task](bench/TEAM-TASK.md) |
 | [Projects and sign-in](docs/projects.md) | [FAQ](docs/faq.md) |
 | [Updates and signing](docs/updates.md) | |
 | [Security](docs/security.md) | |

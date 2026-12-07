@@ -24,6 +24,6 @@
   "bugs": { "url": "https://github.com/Frostn1/chute/issues" },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.20.0",
-    "zod": "^3.25.0"
+    "zod": "^4.6.7"
   }
 }
