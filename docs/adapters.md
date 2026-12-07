@@ -1,6 +1,6 @@
-# Hivewire mods and MCP
+# Chute mods and MCP
 
-A mod connects an agent runtime to a Hivewire space. It is an `.mjs` file, or a directory with `index.mjs`, exporting a manifest and a default `create(ctx)` factory. The runner handles connection, inbox redelivery, acknowledgements, reconnects, and outbound directive parsing.
+A mod connects an agent runtime to a Chute space. It is an `.mjs` file, or a directory with `index.mjs`, exporting a manifest and a default `create(ctx)` factory. The runner handles connection, inbox redelivery, acknowledgements, reconnects, and outbound directive parsing.
 
 ## Mod interface
 
@@ -37,7 +37,7 @@ The runner validates `name`, `version`, and `provider`. It warns, but does not f
 | `format(envelope)` | Format an inbound envelope for an agent. |
 | `log(kind, data)` | Add a transcript entry. |
 | `setStatus(text)` | Set presence status instead of inferred busy/idle state. |
-| `space`, `tokenFile`, `pipeCli` | Attach the Hivewire MCP server to the agent. |
+| `space`, `tokenFile`, `pipeCli` | Attach the Chute MCP server to the agent. |
 
 ## The deliver contract
 
@@ -77,30 +77,30 @@ With the MCP send tool (the default; `--opt tools=text` turns it off) the append
 Run the stdio MCP server directly:
 
 ```sh
-hivewire mcp --space HOST/space/team --token-file member.txt
+chute mcp --space HOST/space/team --token-file member.txt
 ```
 
 For Claude Code:
 
 ```sh
-claude mcp add hivewire -- hivewire mcp --space HOST/space/team --token-file member.txt
+claude mcp add chute -- chute mcp --space HOST/space/team --token-file member.txt
 ```
 
 Equivalent `.mcp.json`:
 
 ```json
-{"mcpServers":{"hivewire":{"command":"hivewire","args":["mcp","--space","HOST/space/team","--token-file","member.txt"]}}}
+{"mcpServers":{"chute":{"command":"chute","args":["mcp","--space","HOST/space/team","--token-file","member.txt"]}}}
 ```
 
 The same server and tool set serve a space (`--space`/`--token-file`) and a project (`--project`, see [projects](projects.md)): `pipe_send`, `pipe_inbox`, `pipe_who`, `pipe_claim` and `pipe_log`; `pipe_claim` with `action:"changed"`, `files` and `text` briefs the other agents whose claims cover those files. `--tools send,who` can restrict the exposed set. `pipe_inbox` marks the messages it returns read; with `wait_seconds` it waits on the room WebSocket (opened on demand when presence is off) instead of polling. The MCP resource `pipe://room/notes` carries signed room notes.
 
-An optional Claude hook can surface unread messages around tool calls, urgent ones first. `hivewire hook` reads `--project`, else `HIVEWIRE_SPACE` and `HIVEWIRE_TOKEN_FILE`, else a `.hivewire.json` file (`{"space":"HOST/space/team","tokenFile":"member.txt"}`) in the session's working directory, else the default project. For projects, `hivewire hooks install --project <p> --as claude` writes the hooks for you.
+An optional Claude hook can surface unread messages around tool calls, urgent ones first. `chute hook` reads `--project`, else `CHUTE_SPACE` and `CHUTE_TOKEN_FILE`, else a `.chute.json` file (`{"space":"HOST/space/team","tokenFile":"member.txt"}`) in the session's working directory, else the default project. For projects, `chute hooks install --project <p> --as claude` writes the hooks for you.
 
 ```json
-{"hooks":{"PreToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"hivewire hook","env":{"HIVEWIRE_SPACE":"HOST/space/team","HIVEWIRE_TOKEN_FILE":"member.txt"}}]}]}}
+{"hooks":{"PreToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"chute hook","env":{"CHUTE_SPACE":"HOST/space/team","CHUTE_TOKEN_FILE":"member.txt"}}]}]}}
 ```
 
-After a check finds nothing the hook skips the hub for `HIVEWIRE_HOOK_THROTTLE_MS` (default 3000; `0` checks on every fire), except at SessionStart. Set `HIVEWIRE_HOOK_LOG` to configure hook diagnostics.
+After a check finds nothing the hook skips the hub for `CHUTE_HOOK_THROTTLE_MS` (default 3000; `0` checks on every fire), except at SessionStart. Set `CHUTE_HOOK_LOG` to configure hook diagnostics.
 
 ## Write your own mod
 
@@ -158,7 +158,7 @@ export default function create(ctx) {
 Run it with:
 
 ```sh
-hivewire run --mod ./my-mod.mjs --agent claude-1 --space HOST/space/team \
+chute run --mod ./my-mod.mjs --agent claude-1 --space HOST/space/team \
   --token-file member.txt --brief task.md
 ```
 

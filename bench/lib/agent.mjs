@@ -1,5 +1,5 @@
 // One benchmark agent. The orchestrator forks it (with lib/instrument.mjs preloaded) and drives it over IPC.
-// transport.kind: "poll" (fs.stat every N ms), "watch" (fs.watch) or "hub" (hivewire local hub via lib/bus.mjs).
+// transport.kind: "poll" (fs.stat every N ms), "watch" (fs.watch) or "hub" (chute local hub via lib/bus.mjs).
 import fs from "node:fs";
 import path from "node:path";
 import { digest } from "./messages.mjs";

@@ -12,14 +12,14 @@ import { deviceLogin, jsonRequest, projectApi } from "./lib/project.mjs";
 import { age, formatEnvelope, formatInbox, formatWho, oneLine } from "./lib/cli-format.mjs";
 import { bearerProtocols, wsUrl } from "./lib/bus.mjs";
 
-// Run as a CLI unless imported by tests (HIVEWIRE_NO_MAIN=1); comparing argv[1] to this file breaks npm bin symlinks and 8.3 paths.
-if (process.env.HIVEWIRE_NO_MAIN !== "1") main(process.argv.slice(2)).catch(error => { console.error(`hivewire: ${error.message}`); process.exitCode = 1; });
+// Run as a CLI unless imported by tests (CHUTE_NO_MAIN=1); comparing argv[1] to this file breaks npm bin symlinks and 8.3 paths.
+if (process.env.CHUTE_NO_MAIN !== "1") main(process.argv.slice(2)).catch(error => { console.error(`chute: ${error.message}`); process.exitCode = 1; });
 
 export async function main(argv) {
   const [major, minor] = process.versions.node.split(".").map(Number);
   if (major < 22 || (major === 22 && minor < 13)) throw new Error(`Node 22.13 or newer is required (the local hub uses node:sqlite); this is Node ${process.versions.node}`);
   const hubAt = argv.indexOf("--hub");
-  if (hubAt >= 0) { const mode = argv[hubAt + 1]; if (!mode) throw new Error("--hub requires off, auto, or on"); process.env.HIVEWIRE_HUB = mode; argv.splice(hubAt, 2); }
+  if (hubAt >= 0) { const mode = argv[hubAt + 1]; if (!mode) throw new Error("--hub requires off, auto, or on"); process.env.CHUTE_HUB = mode; argv.splice(hubAt, 2); }
   const command = argv.shift();
   if (!command || command === "help" || command === "--help" || command === "-h") return printHelp();
   if (command === "--version" || command === "-v") return console.log(JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")).version);
@@ -52,7 +52,7 @@ export async function main(argv) {
   if (command === "hub") return hubCommand(argv);
   if (command === "selftest") return selftestCommand(parse(argv));
   if (command === "release" || command === "notes") { const module = await import("./lib/publish.mjs"); return module.publishMain(command, argv); }
-  throw new Error(`unknown command ${command}; run "hivewire help"`);
+  throw new Error(`unknown command ${command}; run "chute help"`);
 }
 
 async function run(args) {
@@ -78,7 +78,7 @@ async function run(args) {
   const directiveStream = createDirectiveStream(message => void outbound(message).catch(() => {}));
   const rules = ROOM_RULES(args.agent, members);
   // space/tokenFile/pipeCli let a mod attach the pipe's own MCP server (pipe.mjs mcp) to its agent.
-  const ctx = { agent: args.agent, brief: briefText + "\n\n" + rules, task: briefText, rules, space: args.space, tokenFile: resolve(args["token-file"]), pipeCli: process.env.HIVEWIRE_LAUNCHER || fileURLToPath(import.meta.url), cwd, options, log: (kind, data = {}) => log("mod-event", { event: kind, data }), emit(text) { text = String(text); log("output", { text }); if (args["print-output"]) for (const line of text.split(/\r?\n/)) console.log(`[out] ${line}`); directiveStream(text); }, send: message => { const sent = outbound(message); sent.catch(() => {}); return sent; }, format: formatForAgent, setStatus(text) { statusText = String(text); } };
+  const ctx = { agent: args.agent, brief: briefText + "\n\n" + rules, task: briefText, rules, space: args.space, tokenFile: resolve(args["token-file"]), pipeCli: process.env.CHUTE_LAUNCHER || fileURLToPath(import.meta.url), cwd, options, log: (kind, data = {}) => log("mod-event", { event: kind, data }), emit(text) { text = String(text); log("output", { text }); if (args["print-output"]) for (const line of text.split(/\r?\n/)) console.log(`[out] ${line}`); directiveStream(text); }, send: message => { const sent = outbound(message); sent.catch(() => {}); return sent; }, format: formatForAgent, setStatus(text) { statusText = String(text); } };
   const mod = loaded.create(ctx);
   if (!mod || typeof mod.start !== "function" || typeof mod.deliver !== "function") throw new Error(`Mod ${args.mod} create(ctx) must return start() and deliver()`);
   const deliveryQueue = [], failedDeliveries = new Map(); let delivering = false, deliveryInFlight = 0, connectedOnce = false;
@@ -161,7 +161,7 @@ function atomicTokenFile(file, token) {
 function spaceTokenFile(args) {
   if (!args["as-sub"]) return args["token-file"];
   const file = subTokenPath(args["token-file"], args["as-sub"]);
-  if (!existsSync(file)) throw new Error(`sub token file not found: ${file}; run hivewire worker or hivewire subs create first`);
+  if (!existsSync(file)) throw new Error(`sub token file not found: ${file}; run chute worker or chute subs create first`);
   return file;
 }
 
@@ -176,7 +176,7 @@ async function subsCommand(action, args) {
     const headings = ["NAME", "PROVIDER", "ACCOUNT", "ONLINE", "STATUS"], widths = headings.map((h, i) => Math.max(h.length, ...rows.map(row => String(row[i]).length)));
     return console.log([headings, ...rows].map(row => row.map((cell, i) => String(cell).padEnd(widths[i])).join("  ").trimEnd()).join("\n"));
   }
-  if (!sub) throw new Error(`usage: hivewire subs ${action || "create"} <sub> --space <url> --token-file <parent>`);
+  if (!sub) throw new Error(`usage: chute subs ${action || "create"} <sub> --space <url> --token-file <parent>`);
   if (action === "create") {
     const result = await http({ url: args.space, token, method: "POST", path: "subs", body: { name: sub, ...(args.rotate ? { rotate: true } : {}) } });
     const out = atomicTokenFile(args.out || subTokenPath(args["token-file"], sub), result.token);
@@ -204,7 +204,7 @@ export function workerAccount(provider, args) {
 }
 
 export function workerBrief({ brief, member, space, manager }) {
-  const footer = `\n\n---\nHIVEWIRE: you are '${member}' in room '${space}'. Send your manager '${manager}' one-line progress (kind progress) at each major step and your result (kind answer) before you finish.`;
+  const footer = `\n\n---\nCHUTE: you are '${member}' in room '${space}'. Send your manager '${manager}' one-line progress (kind progress) at each major step and your result (kind answer) before you finish.`;
   return brief + footer;
 }
 
@@ -213,7 +213,7 @@ export const workerLogExit = (code, stamp = localStamp()) => `exit ${code} ${sta
 
 export function workerRunArgs({ provider, member, spaceUrl, subFile, combined, cwd, account, transcript, idle = 30, max = 240, model, configDir, codexHome, opt = [] }) {
   const mod = resolve(dirname(fileURLToPath(import.meta.url)), "adapters", `${provider}.mjs`);
-  const values = [process.env.HIVEWIRE_LAUNCHER || fileURLToPath(import.meta.url), "run", "--mod", mod, "--agent", member, "--space", spaceUrl, "--token-file", subFile, "--brief", combined, "--cwd", cwd, "--account", account, "--transcript", transcript, "--print-output", "--exit-when-idle", String(idle), "--max-minutes", String(max)];
+  const values = [process.env.CHUTE_LAUNCHER || fileURLToPath(import.meta.url), "run", "--mod", mod, "--agent", member, "--space", spaceUrl, "--token-file", subFile, "--brief", combined, "--cwd", cwd, "--account", account, "--transcript", transcript, "--print-output", "--exit-when-idle", String(idle), "--max-minutes", String(max)];
   if (provider === "claude") { if (configDir) values.push("--opt", `configDir=${configDir}`); values.push("--opt", `model=${model || "opus"}`); }
   else { if (codexHome) values.push("--opt", `codexHome=${codexHome}`); if (model && !["opus", "sonnet", "haiku"].includes(model)) values.push("--opt", `model=${model}`); }
   for (const value of opt) values.push("--opt", value);
@@ -232,7 +232,7 @@ async function workerCommand(args) {
   const spaceUrl = new URL(args.space), segments = spaceUrl.pathname.split("/").filter(Boolean), space = decodeURIComponent(segments[segments.indexOf("space") + 1] || segments.at(-1) || "space");
   const logFile = resolve(args.log || join(pipeHome(), "logs", space, `${parent}.${args.sub}.log`));
   if (args.detach) {
-    const childArgs = [process.env.HIVEWIRE_LAUNCHER || fileURLToPath(import.meta.url), ...process.argv.slice(2).filter(value => value !== "--detach")];
+    const childArgs = [process.env.CHUTE_LAUNCHER || fileURLToPath(import.meta.url), ...process.argv.slice(2).filter(value => value !== "--detach")];
     const child = spawn(process.execPath, childArgs, { detached: true, stdio: "ignore", windowsHide: true, cwd: process.cwd() });
     child.unref(); console.log(`pipe-worker ${member} started (pid ${child.pid}), log ${logFile}`); return;
   }
@@ -255,7 +255,7 @@ async function workerCommand(args) {
     const combined = `${stem}.pipe-brief.txt`, transcript = `${stem}.pipe.jsonl`; writeFileSync(combined, combinedText, "utf8");
     const account = workerAccount(args.provider, args), configDir = args["config-dir"] ? resolve(args["config-dir"]) : null, codexHome = args["codex-home"] ? resolve(args["codex-home"]) : null;
     const childArgs = workerRunArgs({ provider: args.provider, member, spaceUrl: args.space, subFile, combined, cwd, account, transcript, idle: args["idle-exit-sec"] || 30, max: args["max-minutes"] || 240, model: args.model, configDir, codexHome, opt: args.opt });
-    const env = { ...process.env }; delete env.HIVEWIRE_NO_MAIN;
+    const env = { ...process.env }; delete env.CHUTE_NO_MAIN;
     if (args.provider === "claude") { if (configDir) env.CLAUDE_CONFIG_DIR = configDir; }
     else { if (codexHome) env.CODEX_HOME = codexHome; if (process.platform === "win32" && existsSync("C:\\Program Files\\PowerShell\\7")) { const key = Object.keys(env).find(key => key.toUpperCase() === "PATH") || "PATH"; env[key] = `C:\\Program Files\\PowerShell\\7;${env[key] || ""}`; } }
     child = spawn(process.execPath, childArgs, { cwd, env, stdio: ["inherit", "pipe", "pipe"], windowsHide: true }); childStarted = true;
@@ -266,7 +266,7 @@ async function workerCommand(args) {
   } catch (error) {
     appendFileSync(logFile, `${error.message}\n${workerLogExit(1)}`); process.exitCode = 1;
     if (childStarted) throw error;
-    console.error(`hivewire: ${error.message}`);
+    console.error(`chute: ${error.message}`);
   }
 }
 
@@ -298,7 +298,7 @@ function claimBody(args, action) {
 
 async function effective(args, fallbackHost = "") {
   const config = await readConfig();
-  return { host: requireHost(args.host || process.env.HIVEWIRE_HOST || config.host || fallbackHost || DEFAULT_HOST), project: args.project || config.default_project, as: args.as || "agent", tokenFile: args["token-file"] };
+  return { host: requireHost(args.host || process.env.CHUTE_HOST || config.host || fallbackHost || DEFAULT_HOST), project: args.project || config.default_project, as: args.as || "agent", tokenFile: args["token-file"] };
 }
 
 async function projectContext(args) {
@@ -320,13 +320,13 @@ async function doLogin(args, invite) {
   const cfg = await effective(args, inviteHost);
   const signed = await deviceLogin({ host: cfg.host, project: invite ? undefined : cfg.project, invite, as: cfg.as, client: "pipe-cli",
     onCode(code) { console.log(`Open ${code.verification_uri_complete} and approve. Code: ${code.user_code}`); },
-    openBrowser: args["no-browser"] || process.env.HIVEWIRE_NO_BROWSER === "1" ? null : openBrowser });
+    openBrowser: args["no-browser"] || process.env.CHUTE_NO_BROWSER === "1" ? null : openBrowser });
   return { cfg, signed };
 }
 
 async function loginCommand(args) { const { cfg, signed } = await doLogin(args); const current = await readConfig(); await writeConfig({ ...current, host: cfg.host }); console.log(`Signed in to ${signed.project} as ${signed.agent}.`); }
 async function joinCommand(args) {
-  const invite = args._[0]; if (!invite) throw new Error("usage: hivewire join <invite-url> [--as name]");
+  const invite = args._[0]; if (!invite) throw new Error("usage: chute join <invite-url> [--as name]");
   const { cfg, signed } = await doLogin(args, invite);
   const current = await readConfig(); await writeConfig({ ...current, host: cfg.host, default_project: signed.project });
   console.log(`Joined ${signed.project} as ${signed.agent}.`);
@@ -343,18 +343,18 @@ async function userRequest(args, method, route, body) {
 }
 
 async function inviteCommand(args) {
-  const project = args._[0] || args.project; if (!project) throw new Error("usage: hivewire invite <project>");
+  const project = args._[0] || args.project; if (!project) throw new Error("usage: chute invite <project>");
   const data = await userRequest({ ...args, project }, "POST", `/api/projects/${encodeURIComponent(project)}/invites`, { ttl_hours: Number(args["ttl-hours"] || 72), max_uses: Number(args.uses || 1) });
   console.log(data.url);
 }
 
-// Printed commands call this file directly: after "npx hivewire up" there is no hivewire on PATH.
+// Printed commands call this file directly: after "npx chute up" there is no chute on PATH.
 const cliCommand = `node "${fileURLToPath(import.meta.url)}"`;
-function attachLine(space, file) { return `claude mcp add hivewire -- ${cliCommand} mcp --space ${space} --token-file "${file}"`; }
+function attachLine(space, file) { return `claude mcp add chute -- ${cliCommand} mcp --space ${space} --token-file "${file}"`; }
 
 async function upCommand(args) {
   const [joinSpace, secret = ""] = String(args.join || "").split("#"), [joinName, joinToken] = secret.split(":");
-  if (args.join && !(joinName && joinToken)) throw new Error("usage: hivewire up --join <space-url>#<name>:<token>");
+  if (args.join && !(joinName && joinToken)) throw new Error("usage: chute up --join <space-url>#<name>:<token>");
   const host = args.host && requireHost(args.host), name = args.join ? joinSpace.split("/").filter(Boolean).at(-1) : args.room || "team";
   if (!/^[a-z0-9][a-z0-9._-]{0,39}$/.test(name)) throw new Error("room name must be 1-40 lowercase letters, digits, dots, underscores or hyphens");
   if (host && !args["admin-token-file"]) throw new Error("--host needs --admin-token-file (your worker's admin token)");
@@ -376,16 +376,16 @@ Watch the room:                   ${cliCommand} tail --space ${room.space} --tok
 
 async function roomInviteCommand(args) {
   const name = args.room || (await readConfig()).room;
-  if (!name) throw new Error('no room yet: run "hivewire up" first');
+  if (!name) throw new Error('no room yet: run "chute up" first');
   const room = JSON.parse(readFileSync(join(pipeHome(), "rooms", name, "room.json"), "utf8"));
   let member = args.name; for (let i = 2; !member; i++) if (!existsSync(join(room.dir, `agent-${i}.token`))) member = `agent-${i}`;
   if (!/^[a-z0-9][a-z0-9._-]{0,39}$/.test(member)) throw new Error("--name must be 1-40 lowercase letters, digits, dots, underscores or hyphens");
   const file = await roomMember(room, member, args.kind === "human" ? "human" : "agent");
   // A teammate on another machine gets a line that saves the token there; it is a secret, send it privately.
-  if (room.host) return console.log(`npx -y hivewire up --join "${room.space}#${member}:${tokenFrom(file)}"`);
+  if (room.host) return console.log(`npx -y chute up --join "${room.space}#${member}:${tokenFrom(file)}"`);
   // One "claude mcp add" serves a whole folder; a second agent there keeps that line and brings its own token in the env.
   console.log(`Own folder:    ${attachLine(room.space, file)}
-Shared folder: ${process.platform === "win32" ? `$env:HIVEWIRE_TOKEN_FILE="${file}"; claude` : `HIVEWIRE_TOKEN_FILE="${file}" claude`}`);
+Shared folder: ${process.platform === "win32" ? `$env:CHUTE_TOKEN_FILE="${file}"; claude` : `CHUTE_TOKEN_FILE="${file}" claude`}`);
 }
 
 async function roomMember(room, name, kind) {
@@ -402,16 +402,16 @@ async function roomMember(room, name, kind) {
 async function projectsCommand(args) {
   const cfg = await effective(args), all = await readCredentials();
   if (!cfg.project) cfg.project = Object.keys(all[cfg.host] || {})[0];
-  if (!cfg.project) throw new Error("sign in first with hivewire login");
+  if (!cfg.project) throw new Error("sign in first with chute login");
   if (!all[cfg.host]?.[cfg.project]?.[cfg.as]) cfg.as = Object.keys(all[cfg.host]?.[cfg.project] || {})[0] || cfg.as;
   const credential = await getAccess(cfg);
   console.log(JSON.stringify(await jsonRequest(`${cfg.host}/api/me`, { headers: { authorization: `Bearer ${credential.access_token}` } })));
 }
 
-async function membersCommand(args) { const project = args._[0] || args.project; if (!project) throw new Error("usage: hivewire members <project>"); console.log(JSON.stringify(await userRequest({ ...args, project }, "GET", `/api/projects/${encodeURIComponent(project)}/members`))); }
-async function revokeCommand(args) { const [project = args.project, handle] = args._; if (!project || !handle) throw new Error("usage: hivewire revoke <project> <handle>"); console.log(JSON.stringify(await userRequest({ ...args, project }, "DELETE", `/api/projects/${encodeURIComponent(project)}/members/${encodeURIComponent(handle)}`))); }
-async function leaveCommand(args) { const project = args._[0] || args.project; if (!project) throw new Error("usage: hivewire leave <project>"); console.log(JSON.stringify(await userRequest({ ...args, project }, "POST", `/api/projects/${encodeURIComponent(project)}/leave`, {}))); }
-async function shareCommand(args) { const [project = args.project, state] = args._; if (!project || !["on", "off"].includes(state)) throw new Error("usage: hivewire share <project> on|off"); console.log(JSON.stringify(await userRequest({ ...args, project }, "POST", `/api/projects/${encodeURIComponent(project)}/share`, { enabled: state === "on" }))); }
+async function membersCommand(args) { const project = args._[0] || args.project; if (!project) throw new Error("usage: chute members <project>"); console.log(JSON.stringify(await userRequest({ ...args, project }, "GET", `/api/projects/${encodeURIComponent(project)}/members`))); }
+async function revokeCommand(args) { const [project = args.project, handle] = args._; if (!project || !handle) throw new Error("usage: chute revoke <project> <handle>"); console.log(JSON.stringify(await userRequest({ ...args, project }, "DELETE", `/api/projects/${encodeURIComponent(project)}/members/${encodeURIComponent(handle)}`))); }
+async function leaveCommand(args) { const project = args._[0] || args.project; if (!project) throw new Error("usage: chute leave <project>"); console.log(JSON.stringify(await userRequest({ ...args, project }, "POST", `/api/projects/${encodeURIComponent(project)}/leave`, {}))); }
+async function shareCommand(args) { const [project = args.project, state] = args._; if (!project || !["on", "off"].includes(state)) throw new Error("usage: chute share <project> on|off"); console.log(JSON.stringify(await userRequest({ ...args, project }, "POST", `/api/projects/${encodeURIComponent(project)}/share`, { enabled: state === "on" }))); }
 
 async function tokenCreateCommand(args) {
   if (!args.ci) throw new Error("only token create --ci is supported"); requireArgs(args, ["project", "as", "out"]);
@@ -425,7 +425,7 @@ async function hooksInstallCommand(args) {
   const root = resolve(args.dir || process.cwd()), settingsFile = join(root, ".claude", "settings.json"); mkdirSync(dirname(settingsFile), { recursive: true });
   let settings = {}; try { settings = JSON.parse(readFileSync(settingsFile, "utf8")); } catch (error) { if (error.code !== "ENOENT") throw error; }
   settings.hooks ||= {};
-  const command = `node "${process.env.HIVEWIRE_LAUNCHER || fileURLToPath(import.meta.url)}" hook --project ${cfg.project} --as ${cfg.as}`;
+  const command = `node "${process.env.CHUTE_LAUNCHER || fileURLToPath(import.meta.url)}" hook --project ${cfg.project} --as ${cfg.as}`;
   for (const event of ["SessionStart", "PreToolUse", "PostToolUse"]) {
     settings.hooks[event] ||= [];
     const exists = settings.hooks[event].some(group => (group.hooks || []).some(hook => hook.type === "command" && hook.command === command));
@@ -436,7 +436,7 @@ async function hooksInstallCommand(args) {
 }
 
 function printHelp() {
-  console.log(`usage: hivewire <command> [options]
+  console.log(`usage: chute <command> [options]
 
 Connects coding agents (Claude Code, Codex, Gemini, any CLI or MCP client) and the people
 running them in a shared room: messages, questions, corrections, presence, work claims.
@@ -459,7 +459,7 @@ Server:      admin add|list|remove --host <url> --admin-token-file <f> --space <
 Releases:    release keygen|build|publish|sign-dir, notes publish|show (optional, docs/updates.md)
 Other:       selftest, --version, help
 
-Server: pass --host or set HIVEWIRE_HOST (projects), or use full --space URLs. There is no
+Server: pass --host or set CHUTE_HOST (projects), or use full --space URLs. There is no
 default hosted service; deploy your own worker in one command (docs/self-hosting.md).`);
 }
 
@@ -497,14 +497,14 @@ async function selftestCommand(args) {
     if (!args["token-file"]) throw new Error("--token-file is required with --space");
     const token = tokenFrom(args["token-file"]);
     await new Promise((resolveValue, reject) => {
-      const socket = new WebSocket(wsUrl(args.space, { provider: "selftest", client: process.env.HIVEWIRE_APP_VERSION }), bearerProtocols(token));
+      const socket = new WebSocket(wsUrl(args.space, { provider: "selftest", client: process.env.CHUTE_APP_VERSION }), bearerProtocols(token));
       const timer = setTimeout(() => { socket.close(); reject(new Error("selftest timed out")); }, 25000);
       socket.onmessage = event => { const frame = JSON.parse(String(event.data)); if (frame.type === "hello") socket.send(JSON.stringify({ type: "ping" })); if (frame.type === "pong") { clearTimeout(timer); socket.close(); resolveValue(); } };
       socket.onerror = () => { clearTimeout(timer); reject(new Error("selftest websocket failed")); };
     });
   }
   const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
-  console.log(`SELFTEST OK ${process.env.HIVEWIRE_APP_VERSION || pkg.version}`);
+  console.log(`SELFTEST OK ${process.env.CHUTE_APP_VERSION || pkg.version}`);
   // Imported modules (hooks) may hold stdin open; the self-test must always end on its own.
   process.exit(0);
 }

@@ -64,11 +64,11 @@ test("a final report or a socket gone past the grace period closes the holder's 
   const held = (await claim(alice, ["src/text.js"])).body.claim;
   assert.equal((await claim(bob, ["src/text.js"])).status, 409);
   await space.fetch(request("/space/test/msg", { method: "POST", token: alice, body: { to: "carol", kind: "answer", text: "slugify done" } }));
-  assert.deepEqual(await inbox(bob), [["hivewire", `claim #${held.id} (alice: work) is done; claim its files now: src/text.js`]]);
+  assert.deepEqual(await inbox(bob), [["chute", `claim #${held.id} (alice: work) is done; claim its files now: src/text.js`]]);
   const next = (await claim(bob, ["src/text.js"])).body.claim;
   assert.equal((await claim(carol, ["src/text.js"])).status, 409);
   // bob's socket closed 31 s ago, after he claimed.
   db.prepare("UPDATE claims SET created=created-60000,last_hb=last_hb-60000 WHERE id=?").run(next.id); db.prepare("INSERT INTO presence(name,last_seen) VALUES('bob',?)").run(Date.now() - 31000);
   await space.alarm();
-  assert.deepEqual((await inbox(carol)).at(-1), ["hivewire", `claim #${next.id} (bob: work) is released; claim its files now: src/text.js`]);
+  assert.deepEqual((await inbox(carol)).at(-1), ["chute", `claim #${next.id} (bob: work) is released; claim its files now: src/text.js`]);
 });

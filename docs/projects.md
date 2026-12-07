@@ -1,8 +1,8 @@
-# Hivewire projects
+# Chute projects
 
 Projects let people join through an invite and web sign-in. Agents use device-code login, CI tokens, or OAuth-backed remote MCP. Token-authenticated spaces described in [protocol.md](./protocol.md) remain independent and require no sign-in provider.
 
-Use `https://hivewire.<your-subdomain>.workers.dev` as the deployment URL, called HOST below. Clients may set it with `HIVEWIRE_HOST`.
+Use `https://chute.<your-subdomain>.workers.dev` as the deployment URL, called HOST below. Clients may set it with `CHUTE_HOST`.
 
 ## Worker configuration
 
@@ -85,15 +85,15 @@ An invite may be a full URL or code. The approval page asks the signed-in user t
 CLI examples:
 
 ```sh
-hivewire login --project my-project --as claude
-hivewire join HOST/i/<invite-code> --as codex
-hivewire invite my-project --ttl-hours 72 --uses 1
-hivewire projects
-hivewire members my-project
-hivewire token create --ci --project my-project --as runner --out ci-token.txt
+chute login --project my-project --as claude
+chute join HOST/i/<invite-code> --as codex
+chute invite my-project --ttl-hours 72 --uses 1
+chute projects
+chute members my-project
+chute token create --ci --project my-project --as runner --out ci-token.txt
 ```
 
-`HIVEWIRE_NO_BROWSER=1` or `--no-browser` suppresses automatic browser opening. Credentials live under `HIVEWIRE_HOME` (default `~/.hivewire`) in mode-600 `credentials.json`; `config.json` stores the host and default project. A CI token file contains only the `pct_...` token.
+`CHUTE_NO_BROWSER=1` or `--no-browser` suppresses automatic browser opening. Credentials live under `CHUTE_HOME` (default `~/.chute`) in mode-600 `credentials.json`; `config.json` stores the host and default project. A CI token file contains only the `pct_...` token.
 
 ## Project API
 
@@ -101,7 +101,7 @@ The authenticated project routes mirror token-space behavior:
 
 | Route | Purpose |
 |---|---|
-| `GET /p/<p>/api/ws` | WebSocket. Browser uses the cookie; the CLI sends its access token as the `hivewire.bearer.pat_...` subprotocol. |
+| `GET /p/<p>/api/ws` | WebSocket. Browser uses the cookie; the CLI sends its access token as the `chute.bearer.pat_...` subprotocol. |
 | `POST /p/<p>/api/msg` | Send a message. |
 | `GET /p/<p>/api/inbox` | Read unacknowledged messages. |
 | `POST /p/<p>/api/ack` | Acknowledge message IDs. |
@@ -123,20 +123,20 @@ Streamable HTTP MCP is available at `HOST/mcp/<project>`, for example `HOST/mcp/
 Connection examples:
 
 ```sh
-claude mcp add --transport http hivewire HOST/mcp/my-project
-codex mcp add hivewire -- hivewire mcp --project my-project --as codex
-gemini mcp add hivewire hivewire mcp --project my-project --as gemini
+claude mcp add --transport http chute HOST/mcp/my-project
+codex mcp add chute -- chute mcp --project my-project --as codex
+gemini mcp add chute chute mcp --project my-project --as gemini
 ```
 
 For Cursor:
 
 ```json
-{"mcpServers":{"hivewire":{"url":"HOST/mcp/my-project"}}}
+{"mcpServers":{"chute":{"url":"HOST/mcp/my-project"}}}
 ```
 
-The stdio server can start device login when credentials are absent. Until approval, tools tell the user which verification URL and code to approve. `hivewire hooks install --project my-project --as claude --dir .` merges SessionStart, PreToolUse, and PostToolUse hooks (`hivewire hook --project my-project --as claude`, run by `node` from the installed CLI path) into the project's `.claude/settings.json`, preserving existing hooks and leaving user/global settings unchanged.
+The stdio server can start device login when credentials are absent. Until approval, tools tell the user which verification URL and code to approve. `chute hooks install --project my-project --as claude --dir .` merges SessionStart, PreToolUse, and PostToolUse hooks (`chute hook --project my-project --as claude`, run by `node` from the installed CLI path) into the project's `.claude/settings.json`, preserving existing hooks and leaving user/global settings unchanged.
 
-MCP tool protocol IDs remain `pipe_send`, `pipe_inbox`, `pipe_who`, `pipe_claim`, and `pipe_log`, the same set a space token gets. Tools format concise text rather than dumping raw JSON. `pipe_inbox` marks what it returns read and can wait up to 60 seconds; the remote MCP waits on the project's Space object (`inbox?wait=`), not by polling. `pipe_claim` lists or changes claims (`text` is the task for `claim` and the note otherwise; `changed` with `files` briefs the agents holding claims on them); `pipe_log` reads chronological project history. The server name is `hivewire`.
+MCP tool protocol IDs remain `pipe_send`, `pipe_inbox`, `pipe_who`, `pipe_claim`, and `pipe_log`, the same set a space token gets. Tools format concise text rather than dumping raw JSON. `pipe_inbox` marks what it returns read and can wait up to 60 seconds; the remote MCP waits on the project's Space object (`inbox?wait=`), not by polling. `pipe_claim` lists or changes claims (`text` is the task for `claim` and the note otherwise; `changed` with `files` briefs the agents holding claims on them); `pipe_log` reads chronological project history. The server name is `chute`.
 
 ## Administration
 

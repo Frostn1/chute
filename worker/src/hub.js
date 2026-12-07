@@ -191,7 +191,7 @@ export class Hub {
     sql.exec("INSERT INTO email_sends(email,ts) VALUES(?,?)", email, now);
     const link = `${host}/auth/email/verify?token=${encodeURIComponent(token)}`;
     try {
-      await this.env.EMAIL.send({ from: this.env.AUTH_EMAIL_FROM, to: email, subject: "Sign in to Hivewire", text: `Open this link to continue signing in: ${link}`, html: `<p>Open this link to continue signing in:</p><p><a href="${link}">Continue to Hivewire</a></p>` });
+      await this.env.EMAIL.send({ from: this.env.AUTH_EMAIL_FROM, to: email, subject: "Sign in to Chute", text: `Open this link to continue signing in: ${link}`, html: `<p>Open this link to continue signing in:</p><p><a href="${link}">Continue to Chute</a></p>` });
     } catch { return json({ ok: false, error: "could not send sign-in email" }, 502); }
     return json({ ok: true });
   }
@@ -238,9 +238,9 @@ export class Hub {
         if (!response.ok || !profile.email_verified) throw new Error("verified email required");
         profile = { sub: profile.sub, email: profile.email, name: profile.name, suggested: profile.given_name || profile.email };
       } else {
-        const tokenResponse = await fetch("https://github.com/login/oauth/access_token", { method: "POST", headers: { accept: "application/json", "content-type": "application/x-www-form-urlencoded", "user-agent": "hivewire" }, body: new URLSearchParams({ client_id: this.env.GITHUB_CLIENT_ID, client_secret: this.env.GITHUB_CLIENT_SECRET, code, redirect_uri: callback }) });
+        const tokenResponse = await fetch("https://github.com/login/oauth/access_token", { method: "POST", headers: { accept: "application/json", "content-type": "application/x-www-form-urlencoded", "user-agent": "chute" }, body: new URLSearchParams({ client_id: this.env.GITHUB_CLIENT_ID, client_secret: this.env.GITHUB_CLIENT_SECRET, code, redirect_uri: callback }) });
         if (!tokenResponse.ok) throw new Error("token exchange failed");
-        const tokens = await tokenResponse.json(), headers = { authorization: `Bearer ${tokens.access_token}`, accept: "application/vnd.github+json", "user-agent": "hivewire" };
+        const tokens = await tokenResponse.json(), headers = { authorization: `Bearer ${tokens.access_token}`, accept: "application/vnd.github+json", "user-agent": "chute" };
         const [userResponse, emailsResponse] = await Promise.all([fetch("https://api.github.com/user", { headers }), fetch("https://api.github.com/user/emails", { headers })]);
         const githubUser = await userResponse.json(), emails = await emailsResponse.json();
         const email = Array.isArray(emails) ? emails.find(item => item.primary && item.verified)?.email : null;
@@ -414,7 +414,7 @@ export class Hub {
     const asName = String(body.as || "agent").toLowerCase();
     if (!NAME.test(asName)) return json({ error: "invalid as" }, 400);
     const device = randomToken("pdc_"), code = userCode(), expires = Date.now() + 600_000;
-    this.ctx.storage.sql.exec("INSERT INTO device(device_hash,user_code,project,invite_hash,as_name,client,expires,status,user_id,agent,last_poll) VALUES(?,?,?,?,?,?,?,'pending',NULL,NULL,0)", await sha256hex(device), code, project, inviteHash, asName, String(body.client || "hivewire").slice(0, 80), expires);
+    this.ctx.storage.sql.exec("INSERT INTO device(device_hash,user_code,project,invite_hash,as_name,client,expires,status,user_id,agent,last_poll) VALUES(?,?,?,?,?,?,?,'pending',NULL,NULL,0)", await sha256hex(device), code, project, inviteHash, asName, String(body.client || "chute").slice(0, 80), expires);
     return json({ device_code: device, user_code: code, verification_uri: `${host}/device`, verification_uri_complete: `${host}/device?code=${code}`, expires_in: 600, interval: 3 });
   }
 

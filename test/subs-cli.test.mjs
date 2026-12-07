@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { start } from "./fake-space.mjs";
-process.env.HIVEWIRE_NO_MAIN = "1";
+process.env.CHUTE_NO_MAIN = "1";
 const { main, subTokenPath, workerAccount, workerBrief, workerLogExit, workerLogStart, workerRunArgs } = await import("../pipe.mjs");
 
 const run = async args => { const lines = [], original = console.log; console.log = (...values) => lines.push(values.join(" ")); try { await main([...args]); return { status: 0, stdout: lines.join("\n") + "\n", stderr: "" }; } catch (error) { return { status: 1, stdout: lines.join("\n"), stderr: error.message }; } finally { console.log = original; } };
@@ -13,7 +13,7 @@ test("subTokenPath and worker builders are portable", () => {
   assert.equal(subTokenPath(join("x", "alice-token"), "sim"), resolve("x", "alice-token.sim.txt"));
   assert.equal(workerAccount("claude", { "config-dir": join("x", ".claude-work") }), "work");
   const plain = workerBrief({ brief: "task", member: "alice/sim", space: "team", manager: "manager", sub: "sim" });
-  assert.match(plain, /HIVEWIRE: you are 'alice\/sim'/); assert.match(plain, /your manager 'manager'/);
+  assert.match(plain, /CHUTE: you are 'alice\/sim'/); assert.match(plain, /your manager 'manager'/);
   const launch = workerRunArgs({ provider: "claude", member: "alice/sim", spaceUrl: "https://x/space/team", subFile: "sub.txt", combined: "brief.txt", cwd: resolve("."), account: "work", transcript: "run.jsonl", idle: 1, max: 2, model: "opus", opt: ["claudeBin=fake.mjs"] });
   assert.deepEqual(launch.slice(-4), ["--opt", "model=opus", "--opt", "claudeBin=fake.mjs"]);
   assert.match(workerLogStart({ space: "team", provider: "claude", member: "alice/sim", manager: "manager" }, "2026-01-02T03:04:05"), /^start 2026-01-02T03:04:05/);

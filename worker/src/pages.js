@@ -19,7 +19,7 @@ export function signInOptions(config, next, testProject = null) {
 }
 
 export function loginPage(config, next = "/", testProject = null) {
-  return layout("Sign in", `<h1>Sign in to Hivewire</h1>${signInOptions(config, next, testProject)}`);
+  return layout("Sign in", `<h1>Sign in to Chute</h1>${signInOptions(config, next, testProject)}`);
 }
 
 export function homePage(data, config) {

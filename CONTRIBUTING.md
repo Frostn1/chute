@@ -5,7 +5,7 @@ Thanks for helping. Small, focused pull requests are easiest to review.
 ## Setup
 
 ```sh
-git clone https://github.com/Frostn1/hivewire && cd hivewire
+git clone https://github.com/Frostn1/chute && cd chute
 npm ci && (cd worker && npm ci)
 npm run ci          # lint + client tests + worker tests (what GitHub Actions runs)
 ```

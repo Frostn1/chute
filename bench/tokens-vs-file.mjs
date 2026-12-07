@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Tokens spent by 3 headless Claude agents (manager + 2 workers) doing the same small repo task, coordinating either
-// through a shared STATUS.md (arm A, no MCP) or through a local Hivewire room (arm B, hivewire MCP only).
+// through a shared STATUS.md (arm A, no MCP) or through a local Chute room (arm B, chute MCP only).
 // Prompts are identical except the one coordination sentence. Both arms run with --strict-mcp-config and
 // --setting-sources project,local so user MCP servers and hooks add nothing to either side.
 // Usage: node bench/tokens-vs-file.mjs [--order ABBAAB] [--root <dir>] [--budget 8]
@@ -17,7 +17,7 @@ const AGENT_TIMEOUT_MS = 10 * 60 * 1000;
 
 const COORD = {
   A: "Coordinate through STATUS.md in the repo root: write your plan/claims/status there and read it to see others'.",
-  B: "Coordinate through the Hivewire room (the pipe_* tools): post your plan/claims/status there and read it to see others'."
+  B: "Coordinate through the Chute room (the pipe_* tools): post your plan/claims/status there and read it to see others'."
 };
 const TEAM = "a 3-agent team working at the same time in this git repo (agent-1 = manager, agent-2 and agent-3 = workers, each a separate Claude session in this same folder)";
 const TASK = "add two functions to src/text.js, slugify(str) and truncate(str, max), each with tests in test/text.test.js, plus a README section describing both, then one git commit with all of it";
@@ -40,7 +40,7 @@ function seedRepo(dir) {
 
 function runAgent(name, arm, repo, mcpConfig, env, dir) {
   const args = ["-p", "--model", "sonnet", "--output-format", "stream-json", "--verbose", "--no-session-persistence", "--setting-sources", "project,local",
-    "--strict-mcp-config", "--mcp-config", mcpConfig, "--allowedTools", "Bash,Read,Edit,Write,Glob,Grep,mcp__hivewire", "--max-budget-usd", "1.5"];
+    "--strict-mcp-config", "--mcp-config", mcpConfig, "--allowedTools", "Bash,Read,Edit,Write,Glob,Grep,mcp__chute", "--max-budget-usd", "1.5"];
   return new Promise(done => {
     const started = Date.now(), child = spawn(claudeExe, args, { cwd: repo, env, windowsHide: true });
     let out = "", err = "";
@@ -80,15 +80,15 @@ function check(repo) {
 async function runOnce(index, arm) {
   const dir = join(root, `run-${index}-${arm}`), repo = join(dir, "repo"), home = join(dir, "home");
   rmSync(dir, { recursive: true, force: true }); mkdirSync(repo, { recursive: true }); seedRepo(repo);
-  const socket = "\\\\.\\pipe\\hivewire-tokbench-" + process.pid + "-" + index;
-  const hubEnv = { ...process.env, HIVEWIRE_HOME: home, HIVEWIRE_HUB_SOCKET: socket, HIVEWIRE_NO_BROWSER: "1" };
+  const socket = "\\\\.\\pipe\\chute-tokbench-" + process.pid + "-" + index;
+  const hubEnv = { ...process.env, CHUTE_HOME: home, CHUTE_HUB_SOCKET: socket, CHUTE_NO_BROWSER: "1" };
   const names = ["agent-1", "agent-2", "agent-3"], configs = {};
   if (arm === "B") {
     sh("node", [cli, "up"], dir, hubEnv); sh("node", [cli, "invite"], dir, hubEnv); sh("node", [cli, "invite"], dir, hubEnv);
     for (const name of names) {
       const tokenFile = join(home, "rooms", "team", `${name}.token`);
       configs[name] = join(dir, `${name}.mcp.json`);
-      writeFileSync(configs[name], JSON.stringify({ mcpServers: { hivewire: { command: process.execPath, args: [cli, "mcp", "--space", "local:team", "--token-file", tokenFile], env: { HIVEWIRE_HOME: home, HIVEWIRE_HUB_SOCKET: socket, HIVEWIRE_TOKEN_FILE: tokenFile } } } }));
+      writeFileSync(configs[name], JSON.stringify({ mcpServers: { chute: { command: process.execPath, args: [cli, "mcp", "--space", "local:team", "--token-file", tokenFile], env: { CHUTE_HOME: home, CHUTE_HUB_SOCKET: socket, CHUTE_TOKEN_FILE: tokenFile } } } }));
     }
   } else {
     for (const name of names) { configs[name] = join(dir, "empty.mcp.json"); writeFileSync(configs[name], JSON.stringify({ mcpServers: {} })); }

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Token cost of one manager -> worker delegation round trip, measured through the real code paths:
-// `hivewire worker` brief + `run --mod claude` (fake claude binary records what it is fed), the stdio MCP
+// `chute worker` brief + `run --mod claude` (fake claude binary records what it is fed), the stdio MCP
 // server each side attaches, and the Claude space hook. Counts only text a model sees; tokens ~= chars / 4.
 // Usage: node bench/tokens.mjs [--hub off] [--json]
 import { spawn } from "node:child_process";
@@ -22,8 +22,8 @@ import { decisionSummary, formatForAgent } from "../lib/format.mjs";
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), ".."), cli = join(repo, "pipe.mjs");
 const argv = process.argv.slice(2), hubAt = argv.indexOf("--hub"), hubOn = hubAt < 0 || argv[hubAt + 1] !== "off";
 const tmp = join(repo, ".test-tmp", `tokens-${process.pid}`); mkdirSync(tmp, { recursive: true });
-const socket = process.platform === "win32" ? `\\\\.\\pipe\\hivewire-bench-${randomUUID()}` : join(tmp, "hub.sock");
-Object.assign(process.env, { HIVEWIRE_HOME: join(tmp, "home"), HIVEWIRE_HUB: hubOn ? "on" : "off", HIVEWIRE_HUB_SOCKET: socket, HIVEWIRE_NO_MAIN: "1" });
+const socket = process.platform === "win32" ? `\\\\.\\pipe\\chute-bench-${randomUUID()}` : join(tmp, "hub.sock");
+Object.assign(process.env, { CHUTE_HOME: join(tmp, "home"), CHUTE_HUB: hubOn ? "on" : "off", CHUTE_HUB_SOCKET: socket, CHUTE_NO_MAIN: "1" });
 const { workerBrief, workerRunArgs } = await import("../pipe.mjs");
 const sleep = ms => new Promise(done => setTimeout(done, ms));
 async function until(test, label, ms = 15000) { const end = Date.now() + ms; while (!await test()) { if (Date.now() > end) throw new Error(`timed out waiting for ${label}`); await sleep(50); } }
@@ -58,25 +58,25 @@ const row = (side, step, chars, note = "") => rows.push({ side, step, chars, tok
 
 async function mcp(args, env = {}) {
   const client = new Client({ name: "bench", version: "1.0.0" });
-  await client.connect(new StdioClientTransport({ command: process.execPath, args, env: { ...process.env, HIVEWIRE_NO_MAIN: "", HIVEWIRE_PRESENCE: "0", ...env }, stderr: "ignore" }));
+  await client.connect(new StdioClientTransport({ command: process.execPath, args, env: { ...process.env, CHUTE_NO_MAIN: "", CHUTE_PRESENCE: "0", ...env }, stderr: "ignore" }));
   clients.push(client); return client;
 }
 async function call(client, name, args) { return text(await client.callTool({ name, arguments: args })); }
 
 try {
   if (hubOn) {
-    const hub = spawn(process.execPath, [cli, "hub", "--idle-exit-sec", "0"], { env: { ...process.env, HIVEWIRE_NO_MAIN: "" }, stdio: "ignore", windowsHide: true }); children.push(hub);
+    const hub = spawn(process.execPath, [cli, "hub", "--idle-exit-sec", "0"], { env: { ...process.env, CHUTE_NO_MAIN: "" }, stdio: "ignore", windowsHide: true }); children.push(hub);
     await until(() => new Promise(done => { const probe = net.createConnection(socket); probe.once("connect", () => { probe.destroy(); done(true); }); probe.once("error", () => done(false)); }), "local hub");
   }
   // Manager: the stdio MCP server it attaches (all tools), as in the README.
   const manager = await mcp([cli, "mcp", "--space", space, "--token-file", managerFile]);
   row("manager", "MCP tools + instructions (every request)", toolsText((await manager.listTools()).tools).length + (manager.getInstructions() || "").length);
 
-  // Worker: the exact files and args `hivewire worker --provider claude` builds, with a fake claude binary.
+  // Worker: the exact files and args `chute worker --provider claude` builds, with a fake claude binary.
   const combined = join(tmp, "brief.txt"); writeFileSync(join(tmp, "task.md"), BRIEF);
   writeFileSync(combined, workerBrief({ brief: BRIEF, member: "manager/fixer", space: "team", manager: "manager" }));
   const args = workerRunArgs({ provider: "claude", member: "manager/fixer", spaceUrl: space, subFile: workerFile, combined, cwd: tmp, account: "bench", transcript: join(tmp, "run.jsonl"), opt: [`claudeBin=${join(repo, "test", "urgent-fake-claude.mjs")}`] });
-  const worker = spawn(process.execPath, args, { cwd: tmp, env: { ...process.env, HIVEWIRE_NO_MAIN: "", FAKE_LOG: fakeLog, FAKE_TOOL_MS: "60000" }, stdio: "ignore", windowsHide: true }); children.push(worker);
+  const worker = spawn(process.execPath, args, { cwd: tmp, env: { ...process.env, CHUTE_NO_MAIN: "", FAKE_LOG: fakeLog, FAKE_TOOL_MS: "60000" }, stdio: "ignore", windowsHide: true }); children.push(worker);
   const fed = () => existsSync(fakeLog) ? readFileSync(fakeLog, "utf8").trim().split("\n").map(line => JSON.parse(line)) : [];
   const turns = () => fed().filter(item => item.line?.type === "user").map(item => item.line.message.content.map(part => part.text).join(""));
   await until(() => turns().length >= 1, "worker first turn");
@@ -101,18 +101,18 @@ try {
   await until(async () => (await unread()).length >= 2, "progress and report in the manager inbox");
 
   // Manager reads the reports: either the hook injects them, or it calls pipe_inbox.
-  const hook = await new Promise((done, fail) => { const child = spawn(process.execPath, [cli, "hook"], { env: { ...process.env, HIVEWIRE_NO_MAIN: "", HIVEWIRE_SPACE: space, HIVEWIRE_TOKEN_FILE: managerFile, HIVEWIRE_HOOK_ACK: "0" }, stdio: ["pipe", "pipe", "ignore"], windowsHide: true }); let out = ""; child.stdout.on("data", chunk => out += chunk); child.on("error", fail); child.on("exit", () => done(out)); child.stdin.end(JSON.stringify({ hook_event_name: "PreToolUse" })); });
+  const hook = await new Promise((done, fail) => { const child = spawn(process.execPath, [cli, "hook"], { env: { ...process.env, CHUTE_NO_MAIN: "", CHUTE_SPACE: space, CHUTE_TOKEN_FILE: managerFile, CHUTE_HOOK_ACK: "0" }, stdio: ["pipe", "pipe", "ignore"], windowsHide: true }); let out = ""; child.stdout.on("data", chunk => out += chunk); child.on("error", fail); child.on("exit", () => done(out)); child.stdin.end(JSON.stringify({ hook_event_name: "PreToolUse" })); });
   const hookText = hook ? JSON.parse(hook).hookSpecificOutput.additionalContext : "";
   row("manager", "pipe_inbox: tool result", (await call(manager, "pipe_inbox", {})).length);
   const again = await call(manager, "pipe_inbox", {});
   row("manager", "next pipe_inbox (already seen?)", again.length);
   row("manager", "(alt) space hook injection", hookText.length, "instead of pipe_inbox; not in total");
   const decisions = [["manager", "Fixes stay inside lib/bus.mjs; codex-1 owns lib/hub.mjs this week."], ["alice", "No wire protocol changes before the 0.2 release."], ["manager", "Commit on the current branch; no feature branches for one-file fixes."]];
-  const summary = formatForAgent({ id: 1000000042, kind: "decision", from: "hivewire", to: "manager/fixer", text: decisionSummary(decisions.map(([from, text]) => ({ from, text, ts: Date.now() }))) });
+  const summary = formatForAgent({ id: 1000000042, kind: "decision", from: "chute", to: "manager/fixer", text: decisionSummary(decisions.map(([from, text]) => ({ from, text, ts: Date.now() }))) });
   row("worker", "(alt) joined late: 3 room decisions summary", summary.length, "once, on the first inbox read; at most 8 lines; not in total");
 
   // Project mode (`mcp --project`, remote MCP): the same tool set, instructions naming the agent; measured for reference.
-  const project = leanToolList(new McpServer({ name: "hivewire", version: "0" })), [serverSide, clientSide] = InMemoryTransport.createLinkedPair();
+  const project = leanToolList(new McpServer({ name: "chute", version: "0" })), [serverSide, clientSide] = InMemoryTransport.createLinkedPair();
   registerPipeTools(project, {}); const instructions = pipeInstructions({ project: "demo", agent: "manager" }); await project.connect(serverSide);
   const projectClient = new Client({ name: "bench", version: "1.0.0" }); await projectClient.connect(clientSide); clients.push(projectClient);
   row("manager", "(alt) project-mode MCP tools + instructions", toolsText((await projectClient.listTools()).tools).length + instructions.length, "mcp --project / remote MCP; not in total");

@@ -145,7 +145,7 @@ export class Space {
 
   async redeemViewCode(url, space) {
     const sql = this.ctx.storage.sql, codeHash = await this.hash(url.searchParams.get("code")), row = sql.exec("SELECT name FROM view_codes WHERE hash=? AND session=0 AND expires>?", codeHash, Date.now()).toArray()[0];
-    if (!row) return new Response("This view link has expired or was already used; ask for a new one with hivewire view.", { status: 401 });
+    if (!row) return new Response("This view link has expired or was already used; ask for a new one with chute view.", { status: 401 });
     sql.exec("DELETE FROM view_codes WHERE hash=?", codeHash);
     const session = hex(crypto.getRandomValues(new Uint8Array(32)));
     sql.exec("INSERT INTO view_codes(hash,name,expires,session) VALUES(?,?,?,1)", await this.hash(session), row.name, Date.now() + 43_200_000);
@@ -310,7 +310,7 @@ export class Space {
     const messages = member.kind === "viewer" || url.searchParams.get("history") === "1" ? this.log(200) : this.inbox(member.name);
     for (const envelope of messages) server.send(JSON.stringify(envelope));
     if (!isProbe) this.broadcastPresence();
-    return new Response(null, { status: 101, webSocket: client, ...(protocolToken(request) ? { headers: { "sec-websocket-protocol": "hivewire" } } : {}) });
+    return new Response(null, { status: 101, webSocket: client, ...(protocolToken(request) ? { headers: { "sec-websocket-protocol": "chute" } } : {}) });
   }
 
   async webSocketMessage(ws, data) {
@@ -491,10 +491,10 @@ export class Space {
   claimClosed(claim, status) {
     const sql = this.ctx.storage.sql, now = Date.now(), text = `claim #${claim.id} (${claim.agent}: ${claim.task}) is ${status}; claim its files now: ${this.parseJson(claim.files, []).join(", ")}`;
     for (const { agent } of sql.exec("SELECT agent FROM claim_waiters WHERE claim_id=?", claim.id).toArray()) {
-      sql.exec("INSERT INTO msgs(from_,to_,kind,reply_to,text,ts,status,reason,hop) VALUES('hivewire',?,'msg',NULL,?,?,'ok',NULL,0)", agent, text, now);
+      sql.exec("INSERT INTO msgs(from_,to_,kind,reply_to,text,ts,status,reason,hop) VALUES('chute',?,'msg',NULL,?,?,'ok',NULL,0)", agent, text, now);
       const id = sql.exec("SELECT last_insert_rowid() AS id").toArray()[0].id;
       sql.exec("INSERT INTO inbox(msg_id,agent,acked_ts) VALUES(?,?,NULL)", id, agent);
-      this.broadcast({ type: "msg", id, space: this.metaGet("project") || "project", from: "hivewire", to: agent, kind: "msg", reply_to: null, text, ts: now, status: "ok", reason: null, hop: 0 });
+      this.broadcast({ type: "msg", id, space: this.metaGet("project") || "project", from: "chute", to: agent, kind: "msg", reply_to: null, text, ts: now, status: "ok", reason: null, hop: 0 });
       for (const wake of this.waiters.get(agent) || []) wake();
     }
     sql.exec("DELETE FROM claim_waiters WHERE claim_id=?", claim.id);
@@ -575,7 +575,7 @@ export class Space {
       this.metaSet(`briefed:${name}`, Date.now());
       const missed = sql.exec("SELECT from_ AS 'from',text,ts FROM msgs m WHERE kind='decision' AND to_='*' AND status='ok' AND from_<>? AND NOT EXISTS (SELECT 1 FROM inbox i WHERE i.msg_id=m.id AND i.agent=?) ORDER BY id", name, name).toArray();
       if (missed.length) {
-        sql.exec("INSERT INTO msgs(from_,to_,kind,reply_to,text,ts,status,reason,hop) VALUES('hivewire',?,'decision',NULL,?,?,'ok',NULL,0)", name, decisionSummary(missed), Date.now());
+        sql.exec("INSERT INTO msgs(from_,to_,kind,reply_to,text,ts,status,reason,hop) VALUES('chute',?,'decision',NULL,?,?,'ok',NULL,0)", name, decisionSummary(missed), Date.now());
         sql.exec("INSERT INTO inbox(msg_id,agent,acked_ts) VALUES(last_insert_rowid(),?,NULL)", name);
       }
     }

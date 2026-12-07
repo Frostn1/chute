@@ -63,7 +63,7 @@ export const mcpHandler = {
 
     const info = { project, agent: props.agent };
     const server = leanToolList(new McpServer(
-      { name: "hivewire", version: PKG_VERSION },
+      { name: "chute", version: PKG_VERSION },
       { instructions: pipeInstructions(info) }
     ));
     registerPipeTools(server, spaceApi(env, project, props), info);

@@ -1,7 +1,7 @@
 # Benchmark: local hub vs file-based handoff
 
 How fast and how expensive is it for agents on one machine to pass messages through the
-hivewire local hub, compared with what agent setups do today: append to a shared file and poll it, or watch it?
+chute local hub, compared with what agent setups do today: append to a shared file and poll it, or watch it?
 
 ```sh
 npm ci
@@ -19,7 +19,7 @@ Results from a full run on a labelled machine are in [RESULTS.md](RESULTS.md); t
 | `poll250`, `poll1000`, `poll2000` | One inbox file per agent. The sender appends one JSON line with a single `O_APPEND` write (`fs.appendFileSync`, the same as `echo ... >> inbox`). The receiver calls `fs.stat` every N ms and, when the file grew, reads only the new bytes from its saved offset and consumes complete lines only. |
 | `watch` | The same files, but the receiver reacts to `fs.watch` events instead of polling. This is the best a file approach can do: event-driven, no polling. |
 | `hub` | The current hub with its default `synchronous=NORMAL`, batched commits, and deliver-before-persist behavior. |
-| `hub-full` | The current hub with `HIVEWIRE_HUB_SYNC=full`: `synchronous=FULL`, with the same batching and deliver-before-persist behavior. |
+| `hub-full` | The current hub with `CHUTE_HUB_SYNC=full`: `synchronous=FULL`, with the same batching and deliver-before-persist behavior. |
 | `hub-before` | The pre-fix hub and client code supplied by `--before-root DIR`: `synchronous=FULL` and about four commits per message. |
 | `hub-normal` | The pre-fix code supplied by `--before-root DIR`, with the existing `whatif-sync-normal.mjs` preload. |
 

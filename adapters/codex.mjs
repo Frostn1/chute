@@ -23,7 +23,7 @@ export default function create(ctx) {
       const pathKey = Object.keys(process.env).find(key => key.toUpperCase() === "PATH") || "PATH";
       const env = { ...process.env, [pathKey]: `C:\\Program Files\\PowerShell\\7;${process.env[pathKey] || ""}` }; if (ctx.options.codexHome) env.CODEX_HOME = ctx.options.codexHome;
       proc = spawn("codex", ["app-server"], { cwd: ctx.cwd, env, shell: process.platform === "win32", stdio: ["pipe", "pipe", "pipe"] }); proc.on("error", error => ctx.log("codex-error", { error: error.message })); proc.stderr.on("data", data => ctx.log("codex-stderr", { text: String(data) })); createInterface({ input: proc.stdout }).on("line", receive);
-      await request("initialize", { clientInfo: { name: "hivewire", version: "1.0.0" } }); send({ method: "initialized" });
+      await request("initialize", { clientInfo: { name: "chute", version: "1.0.0" } }); send({ method: "initialized" });
       const params = { cwd: ctx.cwd, approvalPolicy: "never", sandbox: "workspace-write", config: { "windows.sandbox": "unelevated" } }; if (ctx.options.model) params.model = ctx.options.model;
       const started = await request("thread/start", params); threadId = started.thread.id; await startTurn(ctx.brief);
     },

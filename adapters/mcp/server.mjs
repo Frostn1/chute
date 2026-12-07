@@ -52,11 +52,11 @@ function keepPresence(api, params, onMsg) {
 // One server for both ways in: a space token file (--space/--token-file) or a signed-in project (--project).
 export async function main(argv = []) {
   const f = flags(argv), env = process.env;
-  // HIVEWIRE_TOKEN_FILE beats --token-file: the flag sits in a folder-wide config ("claude mcp add"), the env is
+  // CHUTE_TOKEN_FILE beats --token-file: the flag sits in a folder-wide config ("claude mcp add"), the env is
   // per process, so N agents in one folder share that config and each starts with its own token file.
-  const space = f.space || env.HIVEWIRE_SPACE, tokenFile = env.HIVEWIRE_TOKEN_FILE || f["token-file"], project = f.project || env.HIVEWIRE_PROJECT;
-  const provider = f.provider || env.HIVEWIRE_PROVIDER || "mcp", account = f.account || env.HIVEWIRE_ACCOUNT || "default", tools = f.tools || env.HIVEWIRE_TOOLS || "";
-  const presence = env.HIVEWIRE_PRESENCE !== "0", state = { ready: true, code: null }, notes = { value: null, shown: 0 }, claimsShown = new Set();
+  const space = f.space || env.CHUTE_SPACE, tokenFile = env.CHUTE_TOKEN_FILE || f["token-file"], project = f.project || env.CHUTE_PROJECT;
+  const provider = f.provider || env.CHUTE_PROVIDER || "mcp", account = f.account || env.CHUTE_ACCOUNT || "default", tools = f.tools || env.CHUTE_TOOLS || "";
+  const presence = env.CHUTE_PRESENCE !== "0", state = { ready: true, code: null }, notes = { value: null, shown: 0 }, claimsShown = new Set();
   let api, info, close = () => {}, startPresence, live = false;
   // pipe_inbox waits on the room socket instead of polling: every message frame wakes it to re-read the inbox.
   let arrivals = 0, seen = 0;
@@ -75,7 +75,7 @@ export async function main(argv = []) {
     };
   } else {
     if (!project) throw new Error("--project is required");
-    const cfg = { project, tokenFile, as: f.as || env.HIVEWIRE_AS || "agent", host: requireHost(f.host || env.HIVEWIRE_HOST || (await readConfig()).host || DEFAULT_HOST) };
+    const cfg = { project, tokenFile, as: f.as || env.CHUTE_AS || "agent", host: requireHost(f.host || env.CHUTE_HOST || (await readConfig()).host || DEFAULT_HOST) };
     const stored = tokenFile ? null : await getCredential(cfg);
     state.ready = Boolean(tokenFile || stored);
     api = projectApi(cfg); info = { project, agent: stored?.agent || cfg.as };
@@ -83,7 +83,7 @@ export async function main(argv = []) {
     if (!state.ready) void deviceLogin({
       ...cfg, client: "mcp",
       onCode(code) { state.code = code; console.error(`Open ${code.verification_uri_complete} and approve. Code: ${code.user_code}`); },
-      openBrowser: f["no-browser"] || env.HIVEWIRE_NO_BROWSER === "1" ? null : openUrl
+      openBrowser: f["no-browser"] || env.CHUTE_NO_BROWSER === "1" ? null : openUrl
     }).then(() => { state.ready = true; if (presence) goLive(); }, error => console.error(`pipe: sign-in failed: ${error.message}`));
   }
   const { inbox } = api;
@@ -92,7 +92,7 @@ export async function main(argv = []) {
     const done = () => { clearTimeout(timer); wakers.delete(done); resolve(); }, timer = setTimeout(done, ms);
     wakers.add(done);
   }) };
-  const server = leanToolList(new McpServer({ name: "hivewire", version: PKG_VERSION }, { instructions: pipeInstructions(info) }));
+  const server = leanToolList(new McpServer({ name: "chute", version: PKG_VERSION }, { instructions: pipeInstructions(info) }));
   server.registerResource("room-notes", "pipe://room/notes", { title: () => `Room notes v${notes.value?.version || 0}`, mimeType: "text/markdown" }, async () => ({ contents: [{ uri: "pipe://room/notes", mimeType: "text/markdown", text: notes.value?.text || "" }] }));
   const allow = tools ? new Set(tools.split(",").map(name => "pipe_" + name.trim().replace(/^pipe_/, ""))) : null;
   registerPipeTools({ registerTool(name, options, handler) {

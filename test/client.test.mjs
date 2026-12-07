@@ -15,9 +15,9 @@ function child(command, args, { env, input } = {}) {
 }
 
 test("credentials refresh and device login persist credentials", async t => {
-  const fake = await startProjectFake(), home = await mkdtemp(path.join(os.tmpdir(), "pipe-client-")), before = process.env.HIVEWIRE_HOME;
-  process.env.HIVEWIRE_HOME = home;
-  t.after(async () => { before === undefined ? delete process.env.HIVEWIRE_HOME : process.env.HIVEWIRE_HOME = before; await fake.close(); await rm(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
+  const fake = await startProjectFake(), home = await mkdtemp(path.join(os.tmpdir(), "pipe-client-")), before = process.env.CHUTE_HOME;
+  process.env.CHUTE_HOME = home;
+  t.after(async () => { before === undefined ? delete process.env.CHUTE_HOME : process.env.CHUTE_HOME = before; await fake.close(); await rm(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
   const { getAccess, saveCredential } = await import("../lib/creds.mjs");
   const { deviceLogin } = await import("../lib/project.mjs");
   await saveCredential({ host: fake.url, project: "demo", as: "codex" }, { refresh_token: "prt_old", access_token: "pat_old", expires_at: 0, agent: "sam-codex", handle: "sam" });
@@ -63,7 +63,7 @@ test("hooks install merges idempotently and project hook injects and acks", asyn
   t.after(async () => { await fake.close(); await rm(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); await rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
   await mkdir(path.join(root, ".claude"), { recursive: true });
   await writeFile(path.join(root, ".claude", "settings.json"), JSON.stringify({ hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "existing" }] }] }, keep: true }));
-  const env = { HIVEWIRE_HOME: home, HIVEWIRE_HOST: fake.url, HIVEWIRE_NO_BROWSER: "1" };
+  const env = { CHUTE_HOME: home, CHUTE_HOST: fake.url, CHUTE_NO_BROWSER: "1" };
   for (let i = 0; i < 2; i++) assert.equal((await child(process.execPath, [path.resolve("pipe.mjs"), "hooks", "install", "--project", "demo", "--as", "codex", "--dir", root], { env })).code, 0);
   const settings = JSON.parse(await readFile(path.join(root, ".claude", "settings.json"), "utf8"));
   assert.equal(settings.keep, true); assert.equal(settings.hooks.PreToolUse.length, 2); assert.equal(settings.hooks.SessionStart.length, 1);
