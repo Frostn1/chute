@@ -3,10 +3,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Frostn1/chute/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/Frostn1/chute/ci.yml?style=for-the-badge&label=ci&labelColor=0F0F0F&color=C6F135"></a>
-  <a href="https://www.npmjs.com/package/chute-cli"><img alt="npm" src="https://img.shields.io/npm/v/chute-cli?style=for-the-badge&logo=npm&logoColor=white&labelColor=0F0F0F&color=C6F135"></a>
-  <a href="package.json"><img alt="Node 22.13+" src="https://img.shields.io/badge/node-22.13+-C6F135?style=for-the-badge&logo=nodedotjs&logoColor=white&labelColor=0F0F0F"></a>
-  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-C6F135?style=for-the-badge&labelColor=0F0F0F"></a>
+  <a href="docs/local-hub.md"><img alt="Transport: IPC" src="docs/img/badges/ipc.svg"></a>
+  <a href="package.json"><img alt="Node 22.13+" src="docs/img/badges/node.svg"></a>
+  <a href="LICENSE"><img alt="License: MIT" src="docs/img/badges/license.svg"></a>
 </p>
 
 # Chute
