@@ -3,15 +3,22 @@
 // through a shared STATUS.md (arm A, no MCP) or through a local Chute room (arm B, chute MCP only).
 // Prompts are identical except the one coordination sentence. Both arms run with --strict-mcp-config and
 // --setting-sources project,local so user MCP servers and hooks add nothing to either side.
-// Usage: node bench/tokens-vs-file.mjs [--order ABBAAB] [--root <dir>] [--budget 8]
+// Usage: node bench/tokens-vs-file.mjs [--order ABBAAB] [--root <dir>] [--budget 8] [--claude <path to claude>]
 import { execFileSync, spawn } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const cli = join(resolve(dirname(fileURLToPath(import.meta.url)), ".."), "pipe.mjs");
-const claudeExe = join(process.env.APPDATA, "npm", "node_modules", "@anthropic-ai", "claude-code", "bin", "claude.exe");
 const argv = process.argv.slice(2), opt = (name, fallback) => { const at = argv.indexOf(name); return at < 0 ? fallback : argv[at + 1]; };
+// The claude CLI from --claude, else the first one on PATH (claude.exe, then claude.cmd on Windows; claude elsewhere).
+function findClaude() {
+  const given = opt("--claude", process.env.CLAUDE_BIN); if (given) return resolve(given);
+  const names = process.platform === "win32" ? ["claude.exe", "claude.cmd"] : ["claude"];
+  for (const name of names) for (const dir of (process.env.PATH || process.env.Path || "").split(delimiter).filter(Boolean)) { const file = join(dir, name); if (existsSync(file)) return file; }
+  throw new Error("claude not found on PATH; pass --claude <path>");
+}
+const claudeExe = findClaude();
 const order = opt("--order", "ABBAAB"), root = resolve(opt("--root", join(cli, "..", "..", ".tokbench"))), budget = Number(opt("--budget", "8"));
 const AGENT_TIMEOUT_MS = 10 * 60 * 1000;
 
@@ -42,10 +49,10 @@ function runAgent(name, arm, repo, mcpConfig, env, dir) {
   const args = ["-p", "--model", "sonnet", "--output-format", "stream-json", "--verbose", "--no-session-persistence", "--setting-sources", "project,local",
     "--strict-mcp-config", "--mcp-config", mcpConfig, "--allowedTools", "Bash,Read,Edit,Write,Glob,Grep,mcp__chute", "--max-budget-usd", "1.5"];
   return new Promise(done => {
-    const started = Date.now(), child = spawn(claudeExe, args, { cwd: repo, env, windowsHide: true });
+    const started = Date.now(), child = spawn(claudeExe, args, { cwd: repo, env, windowsHide: true, shell: /.cmd$/i.test(claudeExe) });
     let out = "", err = "";
     child.stdout.on("data", chunk => out += chunk); child.stderr.on("data", chunk => err += chunk);
-    const timer = setTimeout(() => { try { sh("taskkill", ["/pid", String(child.pid), "/t", "/f"], repo); } catch {} }, AGENT_TIMEOUT_MS);
+    const timer = setTimeout(() => { try { if (process.platform === "win32") sh("taskkill", ["/pid", String(child.pid), "/t", "/f"], repo); else child.kill("SIGKILL"); } catch {} }, AGENT_TIMEOUT_MS);
     child.on("close", code => { clearTimeout(timer); writeFileSync(join(dir, `${name}.jsonl`), out); let json = null; try { json = out.trim().split("\n").map(line => JSON.parse(line)).find(event => event.type === "result") ?? null; } catch {} done({ name, code, ms: Date.now() - started, json, stderr: err.slice(-2000), stdoutTail: json ? undefined : out.slice(-2000) }); });
     child.stdin.end(prompt(name, arm));
   });

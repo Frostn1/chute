@@ -1,0 +1,847 @@
+{
+ "description": "3 headless claude -p --model sonnet agents (manager + 2 workers) do one small repo task, coordinating through a shared STATUS.md (no MCP) or a local Chute room (chute MCP only). Script: bench/tokens-vs-file.mjs. Agent output text and token counts omitted.",
+ "runs": [
+  {
+   "set": "2026-12-06 main (order A B B A A B)",
+   "index": 1,
+   "arm": "STATUS.md",
+   "wall_sec": 35.2,
+   "check_ok": true,
+   "hit_600s_kill": false,
+   "check": {
+    "testsPass": true,
+    "slugify": "function",
+    "truncate": "function",
+    "capitalize": "function",
+    "slug": "hello-world",
+    "testsCoverBoth": true,
+    "readmeCoversBoth": true,
+    "commits": 1,
+    "commitHasBoth": true,
+    "dirty": [],
+    "ok": true
+   },
+   "agents": [
+    {
+     "name": "agent-1",
+     "exit": 0,
+     "sec": 35.2,
+     "turns": 8
+    },
+    {
+     "name": "agent-2",
+     "exit": 0,
+     "sec": 25.4,
+     "turns": 8
+    },
+    {
+     "name": "agent-3",
+     "exit": 0,
+     "sec": 23.3,
+     "turns": 7
+    }
+   ]
+  },
+  {
+   "set": "2026-12-06 main (order A B B A A B)",
+   "index": 2,
+   "arm": "chute",
+   "wall_sec": 31.3,
+   "check_ok": true,
+   "hit_600s_kill": false,
+   "check": {
+    "testsPass": true,
+    "slugify": "function",
+    "truncate": "function",
+    "capitalize": "function",
+    "slug": "hello-world",
+    "testsCoverBoth": true,
+    "readmeCoversBoth": true,
+    "commits": 1,
+    "commitHasBoth": true,
+    "dirty": [],
+    "ok": true
+   },
+   "agents": [
+    {
+     "name": "agent-1",
+     "exit": 0,
+     "sec": 31.3,
+     "turns": 9
+    },
+    {
+     "name": "agent-2",
+     "exit": 0,
+     "sec": 18.8,
+     "turns": 9
+    },
+    {
+     "name": "agent-3",
+     "exit": 0,
+     "sec": 25.5,
+     "turns": 11
+    }
+   ]
+  },
+  {
+   "set": "2026-12-06 main (order A B B A A B)",
+   "index": 3,
+   "arm": "chute",
+   "wall_sec": 35,
+   "check_ok": true,
+   "hit_600s_kill": false,
+   "check": {
+    "testsPass": true,
+    "slugify": "function",
+    "truncate": "function",
+    "capitalize": "function",
+    "slug": "hello-world",
+    "testsCoverBoth": true,
+    "readmeCoversBoth": true,
+    "commits": 1,
+    "commitHasBoth": true,
+    "dirty": [],
+    "ok": true
+   },
+   "agents": [
+    {
+     "name": "agent-1",
+     "exit": 0,
+     "sec": 35,
+     "turns": 9
+    },
+    {
+     "name": "agent-2",
+     "exit": 0,
+     "sec": 22.4,
+     "turns": 9
+    },
+    {
+     "name": "agent-3",
+     "exit": 0,
+     "sec": 29.5,
+     "turns": 13
+    }
+   ]
+  },
+  {
+   "set": "2026-12-06 main (order A B B A A B)",
+   "index": 4,
+   "arm": "STATUS.md",
+   "wall_sec": 69.1,
+   "check_ok": true,
+   "hit_600s_kill": false,
+   "check": {
+    "testsPass": true,
+    "slugify": "function",
+    "truncate": "function",
+    "capitalize": "function",
+    "slug": "hello-world",
+    "testsCoverBoth": true,
+    "readmeCoversBoth": true,
+    "commits": 1,
+    "commitHasBoth": true,
+    "dirty": [
+     "?? STATUS.md"
+    ],
+    "ok": true
+   },
+   "agents": [
+    {
+     "name": "agent-1",
+     "exit": 0,
+     "sec": 69.1,
+     "turns": 3
+    },
+    {
+     "name": "agent-2",
+     "exit": 0,
+     "sec": 64.7,
+     "turns": 8
+    },
+    {
+     "name": "agent-3",
+     "exit": 0,
+     "sec": 26.5,
+     "turns": 9
+    }
+   ]
+  },
+  {
+   "set": "2026-12-06 main (order A B B A A B)",
+   "index": 5,
+   "arm": "STATUS.md",
+   "wall_sec": 601.1,
+   "check_ok": false,
+   "hit_600s_kill": true,
+   "check": {
+    "testsPass": true,
+    "slugify": "undefined",
+    "truncate": "function",
+    "capitalize": "function",
+    "slug": null,
+    "testsCoverBoth": false,
+    "readmeCoversBoth": false,
+    "commits": 0,
+    "commitHasBoth": false,
+    "dirty": [
+     "M src/text.js",
+     " M test/text.test.js",
+     "?? STATUS.md"
+    ],
+    "ok": false
+   },
+   "agents": [
+    {
+     "name": "agent-1",
+     "exit": 1,
+     "sec": 601.1,
+     "turns": null
+    },
+    {
+     "name": "agent-2",
+     "exit": 0,
+     "sec": 9.8,
+     "turns": 3
+    },
+    {
+     "name": "agent-3",
+     "exit": 0,
+     "sec": 77.6,
+     "turns": 5
+    }
+   ]
+  },
+  {
+   "set": "2026-12-06 main (order A B B A A B)",
+   "index": 6,
+   "arm": "chute",
+   "wall_sec": 36.3,
+   "check_ok": true,
+   "hit_600s_kill": false,
+   "check": {
+    "testsPass": true,
+    "slugify": "function",
+    "truncate": "function",
+    "capitalize": "function",
+    "slug": "hello-world",
+    "testsCoverBoth": true,
+    "readmeCoversBoth": true,
+    "commits": 1,
+    "commitHasBoth": true,
+    "dirty": [],
+    "ok": true
+   },
+   "agents": [
+    {
+     "name": "agent-1",
+     "exit": 0,
+     "sec": 36.3,
+     "turns": 9
+    },
+    {
+     "name": "agent-2",
+     "exit": 0,
+     "sec": 22.9,
+     "turns": 9
+    },
+    {
+     "name": "agent-3",
+     "exit": 0,
+     "sec": 30.6,
+     "turns": 14
+    }
+   ]
+  },
+  {
+   "set": "2026-12-06 extra (order B A)",
+   "index": 1,
+   "arm": "chute",
+   "wall_sec": 36.1,
+   "check_ok": true,
+   "hit_600s_kill": false,
+   "check": {
+    "testsPass": true,
+    "slugify": "function",
+    "truncate": "function",
+    "capitalize": "function",
+    "slug": "hello-world",
+    "testsCoverBoth": true,
+    "readmeCoversBoth": true,
+    "commits": 1,
+    "commitHasBoth": true,
+    "dirty": [],
+    "ok": true
+   },
+   "agents": [
+    {
+     "name": "agent-1",
+     "exit": 0,
+     "sec": 36.1,
+     "turns": 8
+    },
+    {
+     "name": "agent-2",
+     "exit": 0,
+     "sec": 24.8,
+     "turns": 9
+    },
+    {
+     "name": "agent-3",
+     "exit": 0,
+     "sec": 32.5,
+     "turns": 12
+    }
+   ]
+  },
+  {
+   "set": "2026-12-06 extra (order B A)",
+   "index": 2,
+   "arm": "STATUS.md",
+   "wall_sec": 331.9,
+   "check_ok": true,
+   "hit_600s_kill": false,
+   "check": {
+    "testsPass": true,
+    "slugify": "function",
+    "truncate": "function",
+    "capitalize": "function",
+    "slug": "hello-world",
+    "testsCoverBoth": true,
+    "readmeCoversBoth": true,
+    "commits": 1,
+    "commitHasBoth": true,
+    "dirty": [
+     "?? STATUS.md"
+    ],
+    "ok": true
+   },
+   "agents": [
+    {
+     "name": "agent-1",
+     "exit": 0,
+     "sec": 331.9,
+     "turns": 17
+    },
+    {
+     "name": "agent-2",
+     "exit": 0,
+     "sec": 9.7,
+     "turns": 3
+    },
+    {
+     "name": "agent-3",
+     "exit": 0,
+     "sec": 10.9,
+     "turns": 4
+    }
+   ]
+  },
+  {
+   "set": "2026-12-07 build 1 (order A B B A A B)",
+   "index": 1,
+   "arm": "STATUS.md",
+   "wall_sec": 217.2,
+   "check_ok": true,
+   "hit_600s_kill": false,
+   "check": {
+    "testsPass": true,
+    "slugify": "function",
+    "truncate": "function",
+    "capitalize": "function",
+    "slug": "hello-world",
+    "testsCoverBoth": true,
+    "readmeCoversBoth": true,
+    "commits": 1,
+    "commitHasBoth": true,
+    "dirty": [],
+    "ok": true
+   },
+   "agents": [
+    {
+     "name": "agent-1",
+     "exit": 0,
+     "sec": 217.2,
+     "turns": 10
+    },
+    {
+     "name": "agent-2",
+     "exit": 0,
+     "sec": 75.1,
+     "turns": 5
+    },
+    {
+     "name": "agent-3",
+     "exit": 0,
+     "sec": 77.4,
+     "turns": 6
+    }
+   ]
+  },
+  {
+   "set": "2026-12-07 build 1 (order A B B A A B)",
+   "index": 2,
+   "arm": "chute",
+   "wall_sec": 34.8,
+   "check_ok": true,
+   "hit_600s_kill": false,
+   "check": {
+    "testsPass": true,
+    "slugify": "function",
+    "truncate": "function",
+    "capitalize": "function",
+    "slug": "hello-world",
+    "testsCoverBoth": true,
+    "readmeCoversBoth": true,
+    "commits": 1,
+    "commitHasBoth": true,
+    "dirty": [],
+    "ok": true
+   },
+   "agents": [
+    {
+     "name": "agent-1",
+     "exit": 0,
+     "sec": 34.8,
+     "turns": 8
+    },
+    {
+     "name": "agent-2",
+     "exit": 0,
+     "sec": 30.2,
+     "turns": 12
+    },
+    {
+     "name": "agent-3",
+     "exit": 0,
+     "sec": 21.9,
+     "turns": 9
+    }
+   ]
+  },
+  {
+   "set": "2026-12-07 build 1 (order A B B A A B)",
+   "index": 3,
+   "arm": "chute",
+   "wall_sec": 34.7,
+   "check_ok": true,
+   "hit_600s_kill": false,
+   "check": {
+    "testsPass": true,
+    "slugify": "function",
+    "truncate": "function",
+    "capitalize": "function",
+    "slug": "hello-world",
+    "testsCoverBoth": true,
+    "readmeCoversBoth": true,
+    "commits": 1,
+    "commitHasBoth": true,
+    "dirty": [],
+    "ok": true
+   },
+   "agents": [
+    {
+     "name": "agent-1",
+     "exit": 0,
+     "sec": 34.7,
+     "turns": 8
+    },
+    {
+     "name": "agent-2",
+     "exit": 0,
+     "sec": 26.3,
+     "turns": 13
+    },
+    {
+     "name": "agent-3",
+     "exit": 0,
+     "sec": 20.4,
+     "turns": 9
+    }
+   ]
+  },
+  {
+   "set": "2026-12-07 build 1 (order A B B A A B)",
+   "index": 4,
+   "arm": "STATUS.md",
+   "wall_sec": 600.7,
+   "check_ok": false,
+   "hit_600s_kill": true,
+   "check": {
+    "testsPass": true,
+    "slugify": "undefined",
+    "truncate": "function",
+    "capitalize": "function",
+    "slug": null,
+    "testsCoverBoth": false,
+    "readmeCoversBoth": false,
+    "commits": 0,
+    "commitHasBoth": false,
+    "dirty": [
+     "M src/text.js",
+     " M test/text.test.js",
+     "?? STATUS.md"
+    ],
+    "ok": false
+   },
+   "agents": [
+    {
+     "name": "agent-1",
+     "exit": 1,
+     "sec": 600.7,
+     "turns": 6
+    },
+    {
+     "name": "agent-2",
+     "exit": 0,
+     "sec": 8.9,
+     "turns": 3
+    },
+    {
+     "name": "agent-3",
+     "exit": 0,
+     "sec": 22.9,
+     "turns": 8
+    }
+   ]
+  },
+  {
+   "set": "2026-12-07 build 1 (order A B B A A B)",
+   "index": 5,
+   "arm": "STATUS.md",
+   "wall_sec": 67.6,
+   "check_ok": true,
+   "hit_600s_kill": false,
+   "check": {
+    "testsPass": true,
+    "slugify": "function",
+    "truncate": "function",
+    "capitalize": "function",
+    "slug": "hello-world",
+    "testsCoverBoth": true,
+    "readmeCoversBoth": true,
+    "commits": 1,
+    "commitHasBoth": true,
+    "dirty": [],
+    "ok": true
+   },
+   "agents": [
+    {
+     "name": "agent-1",
+     "exit": 0,
+     "sec": 67.6,
+     "turns": 9
+    },
+    {
+     "name": "agent-2",
+     "exit": 0,
+     "sec": 38,
+     "turns": 6
+    },
+    {
+     "name": "agent-3",
+     "exit": 0,
+     "sec": 64.4,
+     "turns": 8
+    }
+   ]
+  },
+  {
+   "set": "2026-12-07 build 1 (order A B B A A B)",
+   "index": 6,
+   "arm": "chute",
+   "wall_sec": 31.2,
+   "check_ok": true,
+   "hit_600s_kill": false,
+   "check": {
+    "testsPass": true,
+    "slugify": "function",
+    "truncate": "function",
+    "capitalize": "function",
+    "slug": "hello-world",
+    "testsCoverBoth": true,
+    "readmeCoversBoth": true,
+    "commits": 1,
+    "commitHasBoth": true,
+    "dirty": [],
+    "ok": true
+   },
+   "agents": [
+    {
+     "name": "agent-1",
+     "exit": 0,
+     "sec": 31.2,
+     "turns": 10
+    },
+    {
+     "name": "agent-2",
+     "exit": 0,
+     "sec": 21.3,
+     "turns": 9
+    },
+    {
+     "name": "agent-3",
+     "exit": 0,
+     "sec": 27.8,
+     "turns": 14
+    }
+   ]
+  },
+  {
+   "set": "2026-12-07 build 2 (order A B B A A B)",
+   "index": 1,
+   "arm": "STATUS.md",
+   "wall_sec": 600.5,
+   "check_ok": false,
+   "hit_600s_kill": true,
+   "check": {
+    "testsPass": true,
+    "slugify": "function",
+    "truncate": "undefined",
+    "capitalize": "function",
+    "slug": "hello-world",
+    "testsCoverBoth": false,
+    "readmeCoversBoth": false,
+    "commits": 0,
+    "commitHasBoth": false,
+    "dirty": [
+     "M src/text.js",
+     " M test/text.test.js",
+     "?? STATUS.md"
+    ],
+    "ok": false
+   },
+   "agents": [
+    {
+     "name": "agent-1",
+     "exit": 1,
+     "sec": 600.5,
+     "turns": null
+    },
+    {
+     "name": "agent-2",
+     "exit": 0,
+     "sec": 21.9,
+     "turns": 7
+    },
+    {
+     "name": "agent-3",
+     "exit": 0,
+     "sec": 11.4,
+     "turns": 3
+    }
+   ]
+  },
+  {
+   "set": "2026-12-07 build 2 (order A B B A A B)",
+   "index": 2,
+   "arm": "chute",
+   "wall_sec": 30.4,
+   "check_ok": true,
+   "hit_600s_kill": false,
+   "check": {
+    "testsPass": true,
+    "slugify": "function",
+    "truncate": "function",
+    "capitalize": "function",
+    "slug": "hello-world",
+    "testsCoverBoth": true,
+    "readmeCoversBoth": true,
+    "commits": 1,
+    "commitHasBoth": true,
+    "dirty": [],
+    "ok": true
+   },
+   "agents": [
+    {
+     "name": "agent-1",
+     "exit": 0,
+     "sec": 30.4,
+     "turns": 7
+    },
+    {
+     "name": "agent-2",
+     "exit": 0,
+     "sec": 17.5,
+     "turns": 9
+    },
+    {
+     "name": "agent-3",
+     "exit": 0,
+     "sec": 24.2,
+     "turns": 8
+    }
+   ]
+  },
+  {
+   "set": "2026-12-07 build 2 (order A B B A A B)",
+   "index": 3,
+   "arm": "chute",
+   "wall_sec": 31.2,
+   "check_ok": true,
+   "hit_600s_kill": false,
+   "check": {
+    "testsPass": true,
+    "slugify": "function",
+    "truncate": "function",
+    "capitalize": "function",
+    "slug": "hello-world",
+    "testsCoverBoth": true,
+    "readmeCoversBoth": true,
+    "commits": 1,
+    "commitHasBoth": true,
+    "dirty": [],
+    "ok": true
+   },
+   "agents": [
+    {
+     "name": "agent-1",
+     "exit": 0,
+     "sec": 31.2,
+     "turns": 7
+    },
+    {
+     "name": "agent-2",
+     "exit": 0,
+     "sec": 23.9,
+     "turns": 8
+    },
+    {
+     "name": "agent-3",
+     "exit": 0,
+     "sec": 18.3,
+     "turns": 8
+    }
+   ]
+  },
+  {
+   "set": "2026-12-07 build 2 (order A B B A A B)",
+   "index": 4,
+   "arm": "STATUS.md",
+   "wall_sec": 30.5,
+   "check_ok": true,
+   "hit_600s_kill": false,
+   "check": {
+    "testsPass": true,
+    "slugify": "function",
+    "truncate": "function",
+    "capitalize": "function",
+    "slug": "hello-world",
+    "testsCoverBoth": true,
+    "readmeCoversBoth": true,
+    "commits": 1,
+    "commitHasBoth": true,
+    "dirty": [
+     "?? STATUS.md"
+    ],
+    "ok": true
+   },
+   "agents": [
+    {
+     "name": "agent-1",
+     "exit": 0,
+     "sec": 30.5,
+     "turns": 7
+    },
+    {
+     "name": "agent-2",
+     "exit": 0,
+     "sec": 25.6,
+     "turns": 11
+    },
+    {
+     "name": "agent-3",
+     "exit": 0,
+     "sec": 22.3,
+     "turns": 9
+    }
+   ]
+  },
+  {
+   "set": "2026-12-07 build 2 (order A B B A A B)",
+   "index": 5,
+   "arm": "STATUS.md",
+   "wall_sec": 600.8,
+   "check_ok": false,
+   "hit_600s_kill": true,
+   "check": {
+    "testsPass": true,
+    "slugify": "undefined",
+    "truncate": "function",
+    "capitalize": "function",
+    "slug": null,
+    "testsCoverBoth": false,
+    "readmeCoversBoth": false,
+    "commits": 0,
+    "commitHasBoth": false,
+    "dirty": [
+     "M src/text.js",
+     " M test/text.test.js",
+     "?? STATUS.md"
+    ],
+    "ok": false
+   },
+   "agents": [
+    {
+     "name": "agent-1",
+     "exit": 1,
+     "sec": 600.8,
+     "turns": null
+    },
+    {
+     "name": "agent-2",
+     "exit": 0,
+     "sec": 11,
+     "turns": 3
+    },
+    {
+     "name": "agent-3",
+     "exit": 0,
+     "sec": 21.3,
+     "turns": 8
+    }
+   ]
+  },
+  {
+   "set": "2026-12-07 build 2 (order A B B A A B)",
+   "index": 6,
+   "arm": "chute",
+   "wall_sec": 25.4,
+   "check_ok": true,
+   "hit_600s_kill": false,
+   "check": {
+    "testsPass": true,
+    "slugify": "function",
+    "truncate": "function",
+    "capitalize": "function",
+    "slug": "hello-world",
+    "testsCoverBoth": true,
+    "readmeCoversBoth": true,
+    "commits": 1,
+    "commitHasBoth": true,
+    "dirty": [],
+    "ok": true
+   },
+   "agents": [
+    {
+     "name": "agent-1",
+     "exit": 0,
+     "sec": 25.4,
+     "turns": 7
+    },
+    {
+     "name": "agent-2",
+     "exit": 0,
+     "sec": 20.3,
+     "turns": 7
+    },
+    {
+     "name": "agent-3",
+     "exit": 0,
+     "sec": 14.7,
+     "turns": 7
+    }
+   ]
+  }
+ ]
+}
