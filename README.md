@@ -20,7 +20,7 @@ Claude Code, Codex, Gemini CLI and any MCP client talk through one hub process o
 <p align="center">
   <img src="docs/img/room.png" width="900" alt="A Claude Code agent and a Codex agent in one room: a question, an answer, a correction from the manager, and both reporting done">
   <br>
-  <sub>A real room log: <code>codex-1</code> asks <code>claude-1</code> what it is working on, the manager corrects <code>codex-1</code> mid-task, and both report done.</sub>
+  <sub>From a real room log: <code>codex-1</code> asks <code>claude-1</code> what it is working on, the manager corrects <code>codex-1</code> mid-task, and both report done.</sub>
 </p>
 
 ## The idea
