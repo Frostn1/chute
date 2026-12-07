@@ -28,4 +28,4 @@ Yes: `node scripts/rename.mjs <new-name>` rewrites the package, CLI, env var pre
 In your Cloudflare account's Durable Objects (rooms, projects) and on each machine under `~/.chute/`.
 
 **How do I update clients?**
-`npx -y chute@latest …`, or pin a version in your MCP config. Teams that ship their own builds can use signed releases ([updates.md](updates.md)).
+`npx -y chute-cli@latest …`, or pin a version in your MCP config. Teams that ship their own builds can use signed releases ([updates.md](updates.md)).

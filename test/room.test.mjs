@@ -17,7 +17,7 @@ test("up and invite give two agents a working local room; only the human interru
   try {
     const up = await hw("up", "--room", "crew");
     assert.match(up, /mcp --space local:crew --token-file ".*agent-1\.token"/);
-    // The follow-up commands must run as printed, also after "npx chute up" where no chute is on PATH.
+    // The follow-up commands must run as printed, also after "npx chute-cli up" where no chute is on PATH.
     assert.match(up, /^Add another agent or a teammate: node ".*pipe\.mjs" invite$/m);
     assert.match(up, /^Watch the room: +node ".*pipe\.mjs" tail --space local:crew --token-file ".*you\.token"$/m);
     const invite = await hw("invite");

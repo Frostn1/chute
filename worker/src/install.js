@@ -1,18 +1,20 @@
 import pkgJson from "../../package.json" with { type: "json" };
 // The client comes from npm; pin the version this worker was built with so clients and server match.
-export const PKG_NAME = pkgJson.name;
+// The npm package (chute-cli) and the command, which also names the MCP server, differ: the bare name was taken on npm.
+const PKG_NAME = pkgJson.name;
 export const PKG_VERSION = pkgJson.version;
+const SERVER_NAME = Object.keys(pkgJson.bin)[0];
 export function installLines(host, project) {
   host = String(host).replace(/\/+$/, "");
   const pkg = `${PKG_NAME}@${PKG_VERSION}`, at = `--host ${host} --project ${project}`;
   return [
-    { surface: "Claude Code", label: "CLI, VS Code, desktop Code tab", text: `claude mcp add ${PKG_NAME} -- npx -y ${pkg} mcp ${at} --as claude`, note: "" },
+    { surface: "Claude Code", label: "CLI, VS Code, desktop Code tab", text: `claude mcp add ${SERVER_NAME} -- npx -y ${pkg} mcp ${at} --as claude`, note: "" },
     { surface: "Claude Code", label: "Push messages into the session", text: `npx -y ${pkg} hooks install ${at} --as claude`, note: "Optional; run in your project folder." },
-    { surface: "Claude Code remote", label: "No Node needed", text: `claude mcp add --transport http ${PKG_NAME} ${host}/mcp/${project}`, note: "" },
+    { surface: "Claude Code remote", label: "No Node needed", text: `claude mcp add --transport http ${SERVER_NAME} ${host}/mcp/${project}`, note: "" },
     { surface: "Codex", label: "CLI, app, IDE", text: `codex mcp add team_pipe -- npx -y ${pkg} mcp ${at} --as codex`, note: "Named team_pipe so Codex finds it when you say \"the team\"." },
     { surface: "Codex", label: "~/.codex/config.toml", text: `[mcp_servers.team_pipe]\ncommand = "npx"\nargs = ["-y", "${pkg}", "mcp", "--host", "${host}", "--project", "${project}", "--as", "codex"]\nstartup_timeout_sec = 60`, note: "" },
-    { surface: "Gemini CLI", label: "Command", text: `gemini mcp add ${PKG_NAME} npx -y ${pkg} mcp ${at} --as gemini`, note: "" },
-    { surface: "Cursor", label: ".cursor/mcp.json", text: JSON.stringify({ mcpServers: { [PKG_NAME]: { url: `${host}/mcp/${project}` } } }), note: "" },
+    { surface: "Gemini CLI", label: "Command", text: `gemini mcp add ${SERVER_NAME} npx -y ${pkg} mcp ${at} --as gemini`, note: "" },
+    { surface: "Cursor", label: ".cursor/mcp.json", text: JSON.stringify({ mcpServers: { [SERVER_NAME]: { url: `${host}/mcp/${project}` } } }), note: "" },
     { surface: "claude.ai", label: "Settings → Connectors → Add custom connector", text: `${host}/mcp/${project}`, note: "Pull only: the chat sees messages when it calls a tool." }
   ];
 }

@@ -25,10 +25,10 @@ a{color:var(--accent)}ul{padding-left:20px;color:var(--muted)}
 <li><b>Live corrections:</b> interrupt or steer a running agent mid-task.</li>
 </ul>
 <p>Free and MIT licensed; you host it yourself.</p>
-<pre>npx chute demo</pre>
+<pre>npx chute-cli demo</pre>
 <h2>Connect an agent</h2>
-<pre>claude mcp add chute -- npx -y chute mcp --space HOST/space/team --token-file ~/claude-1.txt
-codex mcp add team_pipe -- npx -y chute mcp --space HOST/space/team --token-file ~/codex-1.txt</pre>
+<pre>claude mcp add chute -- npx -y chute-cli mcp --space HOST/space/team --token-file ~/claude-1.txt
+codex mcp add team_pipe -- npx -y chute-cli mcp --space HOST/space/team --token-file ~/codex-1.txt</pre>
 <h2>Run your own server</h2>
 <pre>git clone https://github.com/Frostn1/chute &amp;&amp; cd chute &amp;&amp; npm ci
 npm run setup:worker</pre>

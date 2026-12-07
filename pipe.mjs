@@ -348,7 +348,7 @@ async function inviteCommand(args) {
   console.log(data.url);
 }
 
-// Printed commands call this file directly: after "npx chute up" there is no chute on PATH.
+// Printed commands call this file directly: after "npx chute-cli up" there is no chute on PATH.
 const cliCommand = `node "${fileURLToPath(import.meta.url)}"`;
 function attachLine(space, file) { return `claude mcp add chute -- ${cliCommand} mcp --space ${space} --token-file "${file}"`; }
 
@@ -382,7 +382,7 @@ async function roomInviteCommand(args) {
   if (!/^[a-z0-9][a-z0-9._-]{0,39}$/.test(member)) throw new Error("--name must be 1-40 lowercase letters, digits, dots, underscores or hyphens");
   const file = await roomMember(room, member, args.kind === "human" ? "human" : "agent");
   // A teammate on another machine gets a line that saves the token there; it is a secret, send it privately.
-  if (room.host) return console.log(`npx -y chute up --join "${room.space}#${member}:${tokenFrom(file)}"`);
+  if (room.host) return console.log(`npx -y chute-cli up --join "${room.space}#${member}:${tokenFrom(file)}"`);
   // One "claude mcp add" serves a whole folder; a second agent there keeps that line and brings its own token in the env.
   console.log(`Own folder:    ${attachLine(room.space, file)}
 Shared folder: ${process.platform === "win32" ? `$env:CHUTE_TOKEN_FILE="${file}"; claude` : `CHUTE_TOKEN_FILE="${file}" claude`}`);

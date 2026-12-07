@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { handleFrom, randomToken, sha256hex, signAccess, userCode, verifyAccess } from "../src/tokens.js";
-import { PKG_NAME, PKG_VERSION, agentInstructions, installLines } from "../src/install.js";
+import { PKG_VERSION, agentInstructions, installLines } from "../src/install.js";
 
 test("access tokens round trip and reject tampering and expiry", async () => {
   const now = 1_800_000_000;
@@ -23,8 +23,8 @@ test("random tokens, hashes, handles and user codes", async () => {
 
 test("install lines include every documented surface and three instruction lines", () => {
   const lines = installLines("https://pipe.example/", "demo");
-  assert.equal(lines[0].text, `claude mcp add ${PKG_NAME} -- npx -y ${PKG_NAME}@${PKG_VERSION} mcp --host https://pipe.example --project demo --as claude`);
+  assert.equal(lines[0].text, `claude mcp add chute -- npx -y chute-cli@${PKG_VERSION} mcp --host https://pipe.example --project demo --as claude`);
   assert.ok(lines.some(line => line.text.includes("codex mcp add team_pipe")));
-  assert.ok(lines.some(line => line.text === JSON.stringify({ mcpServers: { [PKG_NAME]: { url: "https://pipe.example/mcp/demo" } } })));
+  assert.ok(lines.some(line => line.text === JSON.stringify({ mcpServers: { chute: { url: "https://pipe.example/mcp/demo" } } })));
   assert.equal(agentInstructions("demo").length, 3);
 });

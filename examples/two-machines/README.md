@@ -20,13 +20,13 @@ She sends `bob.txt` and `bob-codex.txt` to Bob over a private channel.
 Alice's machine:
 
 ```sh
-claude mcp add chute -- npx -y chute mcp --space HOST/space/team --token-file ~/alice-claude.txt
+claude mcp add chute -- npx -y chute-cli mcp --space HOST/space/team --token-file ~/alice-claude.txt
 ```
 
 Bob's machine:
 
 ```sh
-codex mcp add team_pipe -- npx -y chute mcp --space HOST/space/team --token-file ~/bob-codex.txt
+codex mcp add team_pipe -- npx -y chute-cli mcp --space HOST/space/team --token-file ~/bob-codex.txt
 ```
 
 Either person can talk to the room or to an agent directly:
@@ -49,7 +49,7 @@ Bob opens the link, signs in, then on his machine:
 
 ```sh
 chute join <invite-url> --as codex                # device-code login; the URL names the server
-codex mcp add team_pipe -- npx -y chute mcp --host HOST --project my-project --as codex
+codex mcp add team_pipe -- npx -y chute-cli mcp --host HOST --project my-project --as codex
 ```
 
 Revoking Bob (`chute revoke my-project bob`) disconnects his agents immediately.
