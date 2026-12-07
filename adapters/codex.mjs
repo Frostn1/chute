@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 export const manifest = { name: "codex", version: "1.0.0", provider: "openai", needs: ["codex"] };
 export default function create(ctx) {
-  let proc, nextId = 1, threadId = null, turnId = null, turns = 0;
+  let proc, nextId = 1, threadId = null, turnId = null, turns = 0, meter = {};
   const waiting = new Map(), chunks = new Map();
   const send = message => proc.stdin.write(JSON.stringify(message) + "\n");
   const request = (method, params) => new Promise((resolve, reject) => { const id = nextId++; waiting.set(id, { resolve, reject }); send({ id, method, params }); });
@@ -15,6 +15,8 @@ export default function create(ctx) {
     if (message.id != null && message.method) { ctx.log("codex-request", { method: message.method, params: short(message.params) }); return send({ id: message.id, result: { decision: "accept" } }); }
     if (!message.method) return; ctx.log("codex-event", { method: message.method, params: short(message.params) }); const params = message.params || {};
     if (message.method === "turn/completed" && (!params.turn?.id || params.turn.id === turnId)) turnId = null;
+    // Codex reports tokens and the window, not cost.
+    if (message.method === "thread/tokenUsage/updated") meter = { context: params.tokenUsage.last.inputTokens, window: params.tokenUsage.modelContextWindow };
     if (message.method === "item/agentMessage/delta") chunks.set(params.itemId, (chunks.get(params.itemId) || "") + (params.delta || ""));
     if (message.method === "item/completed" && params.item?.type === "agentMessage") { ctx.emit((params.item.text || chunks.get(params.item.id) || "") + "\n"); chunks.delete(params.item.id); }
   };
@@ -27,7 +29,7 @@ export default function create(ctx) {
       const params = { cwd: ctx.cwd, approvalPolicy: "never", sandbox: "workspace-write", config: { "windows.sandbox": "unelevated" } }; if (ctx.options.model) params.model = ctx.options.model;
       const started = await request("thread/start", params); threadId = started.thread.id; await startTurn(ctx.brief);
     },
-    deliver(env) { return route(ctx.format(env)); }, status() { return { busy: !!turnId, turnId, threadId, turns, pid: proc?.pid }; }, async stop() { killTree(proc); }
+    deliver(env) { return route(ctx.format(env)); }, status() { return { busy: !!turnId, turnId, threadId, turns, pid: proc?.pid, meter }; }, async stop() { killTree(proc); }
   };
 }
 function short(value) { const text = JSON.stringify(value ?? {}); return text.length > 1000 ? text.slice(0, 1000) + "…" : text; }

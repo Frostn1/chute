@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { formatForAgent, parseDirectives, ROOM_RULES } from "../lib/format.mjs";
+import { formatForAgent, meterText, parseDirectives, ROOM_RULES } from "../lib/format.mjs";
 
 test("formatForAgent formats targets and hints", () => {
   assert.match(formatForAgent({ id: 17, kind: "question", from: "codex", to: "me", text: "Status?" }), /^\[pipe #17 question from codex\] answer #17 before your next tool call\nStatus\?$/);
@@ -28,4 +28,10 @@ test("ROOM_RULES names other members and required behavior", () => {
 
 test("a non-numeric #tag is ignored, not fatal", () => {
   assert.deepEqual(parseDirectives("@codex-1 question #q1: what is up?"), [{ to: "codex-1", kind: "question", reply_to: null, text: "what is up?" }]);
+});
+
+test("meterText shows only what the agent reported", () => {
+  assert.equal(meterText({ context: 75189, window: 1000000, cost: 0.0159 }, 185_000), "ctx 75k/1M 8% · $0.02 · 3m");
+  assert.equal(meterText({ context: 41000, window: 272000 }, 3_900_000), "ctx 41k/272k 15% · 1h5m");
+  assert.equal(meterText({}, 0), "0m");
 });

@@ -5,7 +5,7 @@ import { randomBytes } from "node:crypto";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { connectSpace, http, admin } from "./lib/bus.mjs";
-import { formatForAgent, parseDirectives, ROOM_RULES } from "./lib/format.mjs";
+import { formatForAgent, meterText, parseDirectives, ROOM_RULES } from "./lib/format.mjs";
 import { checkNeeds, loadMod } from "./lib/mods.mjs";
 import { DEFAULT_HOST, getAccess, pipeHome, readConfig, readCredentials, requireHost, writeConfig } from "./lib/creds.mjs";
 import { deviceLogin, jsonRequest, projectApi } from "./lib/project.mjs";
@@ -98,8 +98,8 @@ async function run(args) {
   updater = await import("./lib/updater.mjs").then(module => module.startUpdater({ space: args.space, token, tokenFile: args["token-file"], bus }));
   await waitFor(() => bus.me, 10000, "space hello");
   if (bus.me !== args.agent) { bus.close(); throw new Error(`--agent ${args.agent} does not match token member ${bus.me}`); }
-  await mod.start(); started = true; void pump();
-  const updatePresence = () => { const state = mod.status?.() || {}; const busy = state.exited === true ? false : state.busy === true; const value = statusText || `${busy ? "busy" : "idle"}${state.note ? `: ${state.note}` : ""}`; if (value !== lastPresenceStatus) { lastPresenceStatus = value; bus.setStatus(value); } };
+  const runStarted = Date.now(); await mod.start(); started = true; void pump();
+  const updatePresence = () => { const state = mod.status?.() || {}; const busy = state.exited === true ? false : state.busy === true; const value = statusText || [`${busy ? "busy" : "idle"}${state.note ? `: ${state.note}` : ""}`, meterText(state.meter, Date.now() - runStarted)].join(" · "); if (value !== lastPresenceStatus) { lastPresenceStatus = value; bus.setStatus(value); } };
   updatePresence(); const timer = setInterval(updatePresence, 10000);
   const shutdown = async (code = 0) => { if (stopping) return; stopping = true; clearInterval(timer); clearInterval(remindTimer); clearInterval(idleTimer); clearTimeout(maxTimer); updater?.close(); try { await mod.stop?.(); } finally { bus.close(); process.exit(code); } };
   const idleSeconds = Number(args["exit-when-idle"] || 0);

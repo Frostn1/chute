@@ -47,3 +47,8 @@ test("with the send tool the system prompt drops the @-line room rules", async t
   const prompt = await readFile(argv[argv.indexOf("--append-system-prompt-file") + 1].replace(/^"|"$/g, ""), "utf8");
   assert.doesNotMatch(prompt, /ROOM RULES/); assert.match(prompt, /mcp__pipe__pipe_send/); assert.ok(argv.includes("--mcp-config"));
 });
+test("status carries the context, window and cost Claude Code reported", async t => {
+  const { mod } = await setup(t, {}, 50);
+  for (const until = Date.now() + 5000; Date.now() < until && mod.status().turns < 1; await sleep(50));
+  assert.deepEqual(mod.status().meter, { context: 75189, window: 1000000, cost: 0.0159 });
+});

@@ -8,7 +8,7 @@ import { join } from "node:path";
 
 export const manifest = { name: "claude", version: "1.0.0", provider: "anthropic", needs: ["claude"] };
 export default function create(ctx) {
-  let proc, busy = false, turns = 0, sessionId = null, exited = false;
+  let proc, busy = false, turns = 0, sessionId = null, exited = false, meter = {};
   let interrupt = null;
   const urgentQueue = [];
   const deliveries = new Map();
@@ -61,6 +61,10 @@ export default function create(ctx) {
           ctx.log("claude-control", event);
           if (interrupt && event.response?.request_id === interrupt.request_id) { interrupt.controlDone = true; if (event.response?.subtype === "error") interrupt.resultDone = true; finishInterrupt(); }
         }
+        // Context = what the last request sent: fresh input plus cache reads and writes. Window and session cost come with each result.
+        const usage = event.type === "assistant" && event.message?.usage;
+        if (usage) meter.context = (usage.input_tokens || 0) + (usage.cache_read_input_tokens || 0) + (usage.cache_creation_input_tokens || 0);
+        if (event.type === "result") { const window = Object.values(event.modelUsage || {}).map(item => item.contextWindow).find(Boolean); if (window) meter.window = window; if (typeof event.total_cost_usd === "number") meter.cost = event.total_cost_usd; }
         if (event.type === "assistant") for (const item of event.message?.content || []) { if (item.type === "text") ctx.emit(item.text + "\n"); if (item.type === "tool_use") ctx.log("tool-use", { name: item.name }); }
         if (event.type === "user") { const text = extractText(event.message?.content); for (const [id, pending] of deliveries) if (text.includes(`[pipe #${id} `)) { clearTimeout(pending.timer); deliveries.delete(id); pending.resolve(); } }
         if (event.type === "result") { busy = false; turns++; if (interrupt && !interrupt.resultDone) { interrupt.resultDone = true; ctx.log("claude-interrupted", { id: urgentQueue[0]?.id, ms: Date.now() - interrupt.started }); finishInterrupt(); } }
@@ -69,7 +73,7 @@ export default function create(ctx) {
       write(ctx.task); // the rules are already in the system prompt
     },
     deliver(env) { return new Promise((resolve, reject) => { const timer = setTimeout(() => { deliveries.delete(env.id); ctx.log("claude-delivery-timeout", { id: env.id }); resolve(); }, Number(ctx.options.ackTimeoutMs || 600000)); deliveries.set(env.id, { resolve, reject, timer }); const urgent = ctx.options.urgent !== "off" && isUrgent(env); const text = ctx.format(env); try { if (urgent && busy) { urgentQueue.push({ id: env.id, text, fail: reject }); if (!interrupt) beginInterrupt(env.id); } else write(text); } catch (error) { clearTimeout(timer); deliveries.delete(env.id); reject(error); } }); },
-    status() { return { busy, interrupting: !!interrupt, turns, sessionId, pid: proc?.pid }; },
+    status() { return { busy, interrupting: !!interrupt, turns, sessionId, pid: proc?.pid, meter }; },
     async stop() { killTree(proc); }
   };
 }
