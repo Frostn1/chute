@@ -22,7 +22,7 @@ test("a member that joins after room decisions gets them once as a summary; memb
   const carol = await add("carol");
   const [summary, ...rest] = await inbox(carol);
   assert.deepEqual(rest, []);
-  assert.equal(summary.from, "hivewire"); assert.equal(summary.kind, "decision");
+  assert.equal(summary.from, "chute"); assert.equal(summary.kind, "decision");
   assert.match(summary.text, /^Room decisions made before you joined:\n- \d{4}-\d\d-\d\d alice: SQLite, not Postgres: one file, no server\.$/);
   assert.equal((await inbox(carol)).length, 1);
   assert.deepEqual((await inbox(bob)).map(item => item.from), ["alice", "alice"]);

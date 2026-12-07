@@ -30,7 +30,7 @@ export async function healthCheck(dir, version, args, { timeoutMs = 30000, spawn
   if (!keep.includes("--space") && health?.space && health?.tokenFile && existsSync(health.tokenFile)) keep.splice(0, keep.length, "--space", health.space, "--token-file", health.tokenFile);
   return new Promise(resolveValue => {
     let stderr = "", stdout = "", done = false;
-    const child = spawnFn(process.execPath, [join(dir, "pipe.mjs"), "selftest", ...keep], { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, HIVEWIRE_APP_VERSION: version } });
+    const child = spawnFn(process.execPath, [join(dir, "pipe.mjs"), "selftest", ...keep], { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, CHUTE_APP_VERSION: version } });
     child.stdout?.on("data", chunk => stdout = (stdout + chunk).slice(-4096));
     child.stderr?.on("data", chunk => stderr = (stderr + chunk).slice(-2048));
     const finish = result => { if (done) return; done = true; clearTimeout(timer); resolveValue(result); };
@@ -66,16 +66,16 @@ export async function chooseApp({ versionsDir, bundled = bundledDir, state, conf
 }
 
 export async function main(argv = process.argv.slice(2), options = {}) {
-  const home = resolve(options.home || process.env.HIVEWIRE_HOME || join(process.env.USERPROFILE || process.env.HOME, ".hivewire")), versionsDir = join(home, "versions"), stateFile = join(versionsDir, "state.json");
+  const home = resolve(options.home || process.env.CHUTE_HOME || join(process.env.USERPROFILE || process.env.HOME, ".chute")), versionsDir = join(home, "versions"), stateFile = join(versionsDir, "state.json");
   mkdirSync(versionsDir, { recursive: true });
-  const fileConfig = readJson(join(home, "config.json")), config = { updates: process.env.HIVEWIRE_UPDATES || fileConfig.updates || "on", pin: process.env.HIVEWIRE_PIN || fileConfig.pin || null, channel: process.env.HIVEWIRE_CHANNEL || fileConfig.channel || "stable" };
+  const fileConfig = readJson(join(home, "config.json")), config = { updates: process.env.CHUTE_UPDATES || fileConfig.updates || "on", pin: process.env.CHUTE_PIN || fileConfig.pin || null, channel: process.env.CHUTE_CHANNEL || fileConfig.channel || "stable" };
   for (let i = 0; i < argv.length;) { if (argv[i] === "--no-update") { config.updates = "off"; argv.splice(i, 1); } else if (argv[i] === "--pin") { config.pin = argv[i + 1]; argv.splice(i, 2); } else i++; }
   const state = { ...defaultState(config.channel), ...readJson(stateFile), bad: readJson(stateFile).bad || {}, crashes: readJson(stateFile).crashes || {}, reports: readJson(stateFile).reports || [] }; state.channel = config.channel;
   const app = await chooseApp({ versionsDir, bundled: options.bundled || bundledDir, state, config, argv, publicKey: options.publicKey, healthTimeoutMs: options.healthTimeoutMs, spawnFn: options.spawnFn });
   atomicJson(stateFile, state);
   const bundledVersion = verifyDir(options.bundled || bundledDir, { publicKey: options.publicKey, requireMarker: false }).manifest.version;
   if (["version", "--version"].includes(argv[0])) { const value = { current: state.current, previous: state.previous, pending: state.pending, channel: state.channel, pin: config.pin, updates: config.updates, bundled: verifyDir(options.bundled || bundledDir, { publicKey: options.publicKey, requireMarker: false }).manifest.version, launcher: LAUNCHER_VERSION, report: state.reports.at(-1) || null }; return console.log(argv.includes("--json") ? JSON.stringify(value) : Object.entries(value).map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : v}`).join("\n")); }
-  const started = Date.now(), child = (options.spawnFn || spawn)(process.execPath, [app.entry, ...argv], { stdio: "inherit", env: { ...process.env, HIVEWIRE_LAUNCHER: rootPipe, HIVEWIRE_APP_VERSION: app.version, HIVEWIRE_APP_DIR: app.dir, HIVEWIRE_LAUNCHER_DIR: here } });
+  const started = Date.now(), child = (options.spawnFn || spawn)(process.execPath, [app.entry, ...argv], { stdio: "inherit", env: { ...process.env, CHUTE_LAUNCHER: rootPipe, CHUTE_APP_VERSION: app.version, CHUTE_APP_DIR: app.dir, CHUTE_LAUNCHER_DIR: here } });
   let forwarded = null; for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => { forwarded = signal; try { child.kill(signal); } catch {} });
   const result = await new Promise((resolveValue, reject) => { child.once("error", reject); child.once("exit", (code, signal) => resolveValue({ code, signal })); });
   // Re-read: the app's updater may have set `pending` while it ran; never write back a stale copy.

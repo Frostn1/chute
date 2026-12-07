@@ -50,8 +50,8 @@ export async function startFakeCloud({ members = [{ name: "a", kind: "agent", to
     if (route === "subs") return reply(200, { parent: member.name, subs: [] }); return reply(404, { error: "not_found" });
   });
   server.on("upgrade", (req, socket) => {
-    if (down) return socket.destroy(); const url = new URL(req.url, "http://fake"), parts = url.pathname.split("/").filter(Boolean), space = decodeURIComponent(parts[1] || ""), member = byToken.get(String(req.headers["sec-websocket-protocol"] || "").split(",").map(item => item.trim()).find(item => item.startsWith("hivewire.bearer."))?.slice(16)); if (!member || parts[2] !== "ws" || url.search.includes("token")) return socket.destroy();
-    socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Protocol: hivewire\r\nSec-WebSocket-Accept: ${accept(req.headers["sec-websocket-key"])}\r\n\r\n`);
+    if (down) return socket.destroy(); const url = new URL(req.url, "http://fake"), parts = url.pathname.split("/").filter(Boolean), space = decodeURIComponent(parts[1] || ""), member = byToken.get(String(req.headers["sec-websocket-protocol"] || "").split(",").map(item => item.trim()).find(item => item.startsWith("chute.bearer."))?.slice("chute.bearer.".length)); if (!member || parts[2] !== "ws" || url.search.includes("token")) return socket.destroy();
+    socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Protocol: chute\r\nSec-WebSocket-Accept: ${accept(req.headers["sec-websocket-key"])}\r\n\r\n`);
     const client = { socket, member, space }; store.sockets.add(client); send(client, { type: "hello", you: { name: member.name, kind: member.kind }, members: visibleMembers() });
     for (const row of store.inbox) if (row.space === space && row.member === member.name && !row.acked) send(client, store.messages.find(env => env.id === row.id)); presence();
     let buffer = Buffer.alloc(0); socket.on("data", chunk => { buffer = Buffer.concat([buffer, chunk]); for (;;) {

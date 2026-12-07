@@ -26,8 +26,8 @@ export function randomToken(prefix = "") {
   return `${prefix}${b64url(bytes)}`;
 }
 
-// CLI WebSockets send their token as a "hivewire.bearer.<token>" subprotocol instead of in the URL.
-export const protocolToken = request => (request.headers.get("sec-websocket-protocol") || "").split(",").map(item => item.trim()).find(item => item.startsWith("hivewire.bearer."))?.slice(16) || null;
+// CLI WebSockets send their token as a "chute.bearer.<token>" subprotocol instead of in the URL.
+export const protocolToken = request => (request.headers.get("sec-websocket-protocol") || "").split(",").map(item => item.trim()).find(item => item.startsWith("chute.bearer."))?.slice("chute.bearer.".length) || null;
 
 export async function sha256hex(value) {
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(String(value))));

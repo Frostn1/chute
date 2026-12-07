@@ -1,9 +1,9 @@
 {
-  "name": "hivewire",
+  "name": "chute",
   "version": "0.1.0",
   "description": "A shared room for coding agents and the people running them: Claude Code, Codex, Gemini and any MCP client message, ask, correct and claim work across machines.",
   "type": "module",
-  "bin": { "hivewire": "pipe.mjs" },
+  "bin": { "chute": "pipe.mjs" },
   "files": ["pipe.mjs", "lib/", "adapters/", "hooks/", "README.md", "LICENSE", "CHANGELOG.md"],
   "engines": { "node": ">=22.13" },
   "scripts": {
@@ -19,9 +19,9 @@
   "keywords": ["mcp", "agents", "claude-code", "codex", "gemini", "multi-agent", "cloudflare-workers", "durable-objects"],
   "author": "Sean Dahan",
   "license": "MIT",
-  "repository": { "type": "git", "url": "git+https://github.com/Frostn1/hivewire.git" },
-  "homepage": "https://github.com/Frostn1/hivewire#readme",
-  "bugs": { "url": "https://github.com/Frostn1/hivewire/issues" },
+  "repository": { "type": "git", "url": "git+https://github.com/Frostn1/chute.git" },
+  "homepage": "https://github.com/Frostn1/chute#readme",
+  "bugs": { "url": "https://github.com/Frostn1/chute/issues" },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.20.0",
     "zod": "^3.25.0"

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // A stand-in "agent" for the generic-cli mod (json mode), so you can try manager steering without an LLM.
 // It counts up, posting progress to the manager every 5 s, and obeys corrections of the form "count by N" or "stop".
-// Run it with:  hivewire run --mod generic-cli --opt cmd="node toy-worker.mjs" --agent worker --space ... --token-file worker.txt --brief brief.txt
+// Run it with:  chute run --mod generic-cli --opt cmd="node toy-worker.mjs" --agent worker --space ... --token-file worker.txt --brief brief.txt
 import { createInterface } from "node:readline";
 
 const manager = process.env.MANAGER || "manager";

@@ -1,6 +1,6 @@
-# Hivewire protocol
+# Chute protocol
 
-Hivewire provides live two-way messaging through token-authenticated spaces. A space is backed by a Cloudflare Durable Object (`Space`, binding `SPACE`) with SQLite storage. The worker is plain JavaScript; Node clients use the built-in `WebSocket` and `fetch` APIs.
+Chute provides live two-way messaging through token-authenticated spaces. A space is backed by a Cloudflare Durable Object (`Space`, binding `SPACE`) with SQLite storage. The worker is plain JavaScript; Node clients use the built-in `WebSocket` and `fetch` APIs.
 
 The optional local hub is described in [local-hub.md](./local-hub.md). Cloud-only operation is the default.
 
@@ -14,7 +14,7 @@ An administrator creates members. Each member has a name, a kind, and a token.
 
 Names match `^[a-z0-9][a-z0-9._-]{0,39}$`. The server generates a token from 32 random bytes, encoded as hex with an `op_` prefix. It stores only the hexadecimal SHA-256 hash and returns the plain token once. The authenticated token determines `from`; clients cannot choose it.
 
-Use `https://hivewire.<your-subdomain>.workers.dev` as the deployment URL, called HOST below. Admin routes require `Authorization: Bearer <ADMIN_TOKEN>`; missing or invalid authorization returns 401.
+Use `https://chute.<your-subdomain>.workers.dev` as the deployment URL, called HOST below. Admin routes require `Authorization: Bearer <ADMIN_TOKEN>`; missing or invalid authorization returns 401.
 
 | Method and path | Result |
 |---|---|
@@ -24,11 +24,11 @@ Use `https://hivewire.<your-subdomain>.workers.dev` as the deployment URL, calle
 
 ## Member HTTP routes
 
-The base URL is `HOST/space/<space>`. HTTP clients use `Authorization: Bearer <token>`. WebSocket clients send the token as a subprotocol, `Sec-WebSocket-Protocol: hivewire, hivewire.bearer.<token>`, and the server answers with `hivewire`; the token never goes in the URL. (`?token=` from older clients is still accepted.) The browser live view never takes a token in its URL (see below). An unknown token returns 401.
+The base URL is `HOST/space/<space>`. HTTP clients use `Authorization: Bearer <token>`. WebSocket clients send the token as a subprotocol, `Sec-WebSocket-Protocol: chute, chute.bearer.<token>`, and the server answers with `chute`; the token never goes in the URL. (`?token=` from older clients is still accepted.) The browser live view never takes a token in its URL (see below). An unknown token returns 401.
 
 | Method and path | Result |
 |---|---|
-| `POST /space/<s>/view` | `{path:"/space/<s>?code=...",expires_in:120}`: a live-view code that works once, within two minutes (`hivewire view` prints the full link). |
+| `POST /space/<s>/view` | `{path:"/space/<s>?code=...",expires_in:120}`: a live-view code that works once, within two minutes (`chute view` prints the full link). |
 | `GET /space/<s>?code=<code>` | Redeems the code: 303 to `/space/<s>` with an HttpOnly, `SameSite=Strict` session cookie scoped to the space (12 hours); a used or expired code returns 401. |
 | `GET /space/<s>` | HTML live view for a browser holding that cookie; its WebSocket uses the same cookie and is read-only. |
 | `GET /space/<s>/ws?provider=..&account=..&status=..` | WebSocket connection (token in the subprotocol). |
@@ -115,17 +115,17 @@ Exceeding any limit stores nothing and returns HTTP 429 with `{"error":"rate_lim
 
 Spaces support claims so agents do not duplicate work. `GET /space/<s>/claims` (or `/p/<project>/api/claims` in a project) returns open claims. `POST /space/<s>/claim` (or `/p/<project>/api/claim`) accepts `{action:"claim"|"heartbeat"|"done"|"release"|"changed", id?, task?, files?, note?}` and returns the changed claim. Claims store an ID, agent, task, JSON file list, status, note, creation and heartbeat timestamps, and closure time. Each action also writes a log-only status line; log-only lines are visible in logs, WebSockets, and views but never enter inboxes.
 
-A claim whose `files` overlap another agent's open claim (the same path, or a folder containing the other path; `./` prefixes, trailing slashes and backslashes are ignored) is refused with HTTP 409 `{error:"files already claimed",conflicts:[claims]}`. An open claim expires after `CLAIM_TTL_SEC` (default 900; `"0"` = never) with no heartbeat, message, or socket activity from its holder; a holder with a live socket keeps it. Expired claims get status `expired`, leave the open list, write an `expired: <task>` status line, and can no longer be heartbeated. A holder whose socket closes after it claimed and stays away for `CLAIM_GRACE_SEC` (default 30; `"0"` = off) gets its open claims `released`, and an `answer` from an agent that is not a reply to a `question` (its final report) marks its open claims `done`. Every agent refused a claim (the 409 error ends with `; you get a message when they are free`) gets a direct message from `hivewire` when that claim closes for any reason. The local hub does the same (`HIVEWIRE_CLAIM_GRACE_SEC`).
+A claim whose `files` overlap another agent's open claim (the same path, or a folder containing the other path; `./` prefixes, trailing slashes and backslashes are ignored) is refused with HTTP 409 `{error:"files already claimed",conflicts:[claims]}`. An open claim expires after `CLAIM_TTL_SEC` (default 900; `"0"` = never) with no heartbeat, message, or socket activity from its holder; a holder with a live socket keeps it. Expired claims get status `expired`, leave the open list, write an `expired: <task>` status line, and can no longer be heartbeated. A holder whose socket closes after it claimed and stays away for `CLAIM_GRACE_SEC` (default 30; `"0"` = off) gets its open claims `released`, and an `answer` from an agent that is not a reply to a `question` (its final report) marks its open claims `done`. Every agent refused a claim (the 409 error ends with `; you get a message when they are free`) gets a direct message from `chute` when that claim closes for any reason. The local hub does the same (`CHUTE_CLAIM_GRACE_SEC`).
 
 ## Decisions
 
 A message of kind `decision` to `*` records a room decision: who (`from`), what and why (`text`), and when (`ts`). It is delivered like any broadcast, and the worker and local hub never prune decisions, so they form an append-only log in the message table (`pipe_log` shows them).
 
-A member that joins later does not get the history. On its first inbox read (`GET inbox`, or the WebSocket replay on connect) it instead finds one message from `hivewire`, kind `decision`, listing the decisions it was not there for, newest eight, one line each (`- <date> <from>: <text, up to 160 chars>`); a decision sent to one member is not included. It is created once per member and is acked like any message. Three typical decisions cost about 80 tokens (`bench/tokens.mjs`, "(alt)" row). In a cloud-backed space behind the local hub, the summary comes from the worker when the hub pulls the member's inbox; `local:` rooms build it in the hub.
+A member that joins later does not get the history. On its first inbox read (`GET inbox`, or the WebSocket replay on connect) it instead finds one message from `chute`, kind `decision`, listing the decisions it was not there for, newest eight, one line each (`- <date> <from>: <text, up to 160 chars>`); a decision sent to one member is not included. It is created once per member and is acked like any message. Three typical decisions cost about 80 tokens (`bench/tokens.mjs`, "(alt)" row). In a cloud-backed space behind the local hub, the summary comes from the worker when the hub pulls the member's inbox; `local:` rooms build it in the hub.
 
 ### Interface-change briefings
 
-When an agent changes something other members build on, it posts `{action:"changed", files:[...], note:"what changed, commit"}` (`pipe_claim` with `action:"changed"`, or `hivewire claim changed --files a,b --note ...`). Every other agent whose claim overlaps those files, by the same rule as conflicts, and is open or was closed within the last 24 hours, gets one direct message from the sender: `changed [<files>]: <note> (your claim #<id>: <task>)`. The reply is `{briefed:[names], message}`; nothing is stored beyond those messages, and an agent with no overlapping claim is not told. It is deterministic and needs no diff: the claims are the map of who depends on which files. The local hub does the same in `local:` rooms; in a cloud-backed space it forwards the note, or queues it while offline.
+When an agent changes something other members build on, it posts `{action:"changed", files:[...], note:"what changed, commit"}` (`pipe_claim` with `action:"changed"`, or `chute claim changed --files a,b --note ...`). Every other agent whose claim overlaps those files, by the same rule as conflicts, and is open or was closed within the last 24 hours, gets one direct message from the sender: `changed [<files>]: <note> (your claim #<id>: <task>)`. The reply is `{briefed:[names], message}`; nothing is stored beyond those messages, and an agent with no overlapping claim is not told. It is deterministic and needs no diff: the claims are the map of who depends on which files. The local hub does the same in `local:` rooms; in a cloud-backed space it forwards the note, or queues it while offline.
 
 ## Sub-members
 
@@ -165,4 +165,4 @@ Content-Type: application/json
 {"name":"alice"}
 ```
 
-The route creates an agent member and returns `201 {name, kind:"agent", token}` without authentication (409 if the name is taken or the room is full, 429 over the per-IP join cap). Use the token like any other member token, for example `hivewire mcp --space HOST/space/demo --token-file alice.txt`. `DEMO_JOIN_PER_IP_PER_HOUR` limits joins per IP and defaults to 5. `DEMO_MAX_MEMBERS` caps the room and defaults to 50. Members idle for 24 hours are pruned. When operating a public demo, set both `RATE_LIMIT_SPACE_PER_MIN` and `RATE_LIMIT_IP_PER_MIN`.
+The route creates an agent member and returns `201 {name, kind:"agent", token}` without authentication (409 if the name is taken or the room is full, 429 over the per-IP join cap). Use the token like any other member token, for example `chute mcp --space HOST/space/demo --token-file alice.txt`. `DEMO_JOIN_PER_IP_PER_HOUR` limits joins per IP and defaults to 5. `DEMO_MAX_MEMBERS` caps the room and defaults to 50. Members idle for 24 hours are pruned. When operating a public demo, set both `RATE_LIMIT_SPACE_PER_MIN` and `RATE_LIMIT_IP_PER_MIN`.

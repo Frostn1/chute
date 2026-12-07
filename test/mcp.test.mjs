@@ -13,14 +13,14 @@ const text = response => response.content.find(item => item.type === "text")?.te
 
 test("space-mode MCP server exposes the full tool set", async t => {
   const fake = await start();
-  const temp = await mkdtemp(path.join(os.tmpdir(), "hivewire-mcp-"));
+  const temp = await mkdtemp(path.join(os.tmpdir(), "chute-mcp-"));
   const tokenFile = path.join(temp, "token.txt");
   await writeFile(tokenFile, fake.token);
   t.after(async () => { await fake.close(); await rm(temp, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: [path.resolve("adapters/mcp/server.mjs"), "--space", fake.url, "--token-file", tokenFile],
-    env: { ...process.env, HIVEWIRE_PRESENCE: "0" }, stderr: "pipe"
+    env: { ...process.env, CHUTE_PRESENCE: "0" }, stderr: "pipe"
   });
   const client = new Client({ name: "test-client", version: "1.0.0" });
   t.after(() => client.close());
@@ -42,11 +42,11 @@ test("space-mode MCP server exposes the full tool set", async t => {
 });
 
 test("pipe_inbox wait_seconds wakes on the room socket instead of polling", async t => {
-  const cloud = await startFakeCloud(), temp = await mkdtemp(path.join(os.tmpdir(), "hivewire-wait-")), tokenFile = path.join(temp, "a.txt");
+  const cloud = await startFakeCloud(), temp = await mkdtemp(path.join(os.tmpdir(), "chute-wait-")), tokenFile = path.join(temp, "a.txt");
   await writeFile(tokenFile, "op_a");
   t.after(async () => { await cloud.close(); await rm(temp, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
   const client = new Client({ name: "test-client", version: "1.0.0" });
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.resolve("adapters/mcp/server.mjs"), "--space", cloud.url("team"), "--token-file", tokenFile], env: { ...process.env, HIVEWIRE_PRESENCE: "0", HIVEWIRE_HUB: "off" }, stderr: "pipe" }));
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.resolve("adapters/mcp/server.mjs"), "--space", cloud.url("team"), "--token-file", tokenFile], env: { ...process.env, CHUTE_PRESENCE: "0", CHUTE_HUB: "off" }, stderr: "pipe" }));
   t.after(() => client.close());
   setTimeout(() => cloud.seed("team", "b", { to: "a", text: "woke you" }), 1500);
   const started = Date.now(), inbox = await client.callTool({ name: "pipe_inbox", arguments: { wait_seconds: 20 } });
@@ -55,11 +55,11 @@ test("pipe_inbox wait_seconds wakes on the room socket instead of polling", asyn
 });
 
 async function cloudClient(t, cloud, env) {
-  const temp = await mkdtemp(path.join(os.tmpdir(), "hivewire-mcp-"));
+  const temp = await mkdtemp(path.join(os.tmpdir(), "chute-mcp-"));
   for (const name of ["a", "b"]) await writeFile(path.join(temp, `${name}.txt`), `op_${name}`);
   t.after(async () => { await cloud.close(); await rm(temp, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
   const client = new Client({ name: "test-client", version: "1.0.0" });
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.resolve("adapters/mcp/server.mjs"), "--space", cloud.url("team"), "--token-file", path.join(temp, "a.txt")], env: { ...process.env, HIVEWIRE_PRESENCE: "0", HIVEWIRE_HUB: "off", ...env(temp) }, stderr: "pipe" }));
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.resolve("adapters/mcp/server.mjs"), "--space", cloud.url("team"), "--token-file", path.join(temp, "a.txt")], env: { ...process.env, CHUTE_PRESENCE: "0", CHUTE_HUB: "off", ...env(temp) }, stderr: "pipe" }));
   t.after(() => client.close());
   return client;
 }
@@ -77,8 +77,8 @@ test("an agent is told once to claim, and each claim by another member rides onc
   assert.doesNotMatch(await who(), /CLAIMED/);
 });
 
-test("HIVEWIRE_TOKEN_FILE picks the member over a shared --token-file", async t => {
-  const cloud = await startFakeCloud(), client = await cloudClient(t, cloud, temp => ({ HIVEWIRE_TOKEN_FILE: path.join(temp, "b.txt") }));
+test("CHUTE_TOKEN_FILE picks the member over a shared --token-file", async t => {
+  const cloud = await startFakeCloud(), client = await cloudClient(t, cloud, temp => ({ CHUTE_TOKEN_FILE: path.join(temp, "b.txt") }));
   await client.callTool({ name: "pipe_send", arguments: { to: "c", text: "hi" } });
   assert.equal(cloud.store.messages.at(-1).from, "b");
 });

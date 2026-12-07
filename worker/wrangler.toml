@@ -1,6 +1,6 @@
-# Hivewire worker. Self-hosting guide: docs/self-hosting.md
+# Chute worker. Self-hosting guide: docs/self-hosting.md
 # Works on the Cloudflare Workers free plan (Durable Objects with SQLite storage).
-name = "hivewire"
+name = "chute"
 main = "src/index.js"
 compatibility_date = "2026-10-01"
 compatibility_flags = ["nodejs_compat"]
@@ -30,7 +30,7 @@ id = "REPLACE_WITH_KV_NAMESPACE_ID"
 RATE_LIMIT_SPACE_PER_MIN = "300"
 RATE_LIMIT_IP_PER_MIN = "120"
 DEMO_SPACES = ""
-# PUBLIC_URL = "https://hivewire.example.com"   # only behind a custom domain or proxy
+# PUBLIC_URL = "https://chute.example.com"   # only behind a custom domain or proxy
 
 # Secrets (never put them in this file):
 #   npx wrangler secret put ADMIN_TOKEN       # required: admin API (create spaces/members)
@@ -41,12 +41,12 @@ DEMO_SPACES = ""
 
 # Optional: email sign-in links through Cloudflare Email Sending (needs a domain onboarded to it).
 # EMAIL_PROVIDER = "cloudflare"
-# AUTH_EMAIL_FROM = "Hivewire <noreply@example.com>"
+# AUTH_EMAIL_FROM = "Chute <noreply@example.com>"
 # [[send_email]]
 # name = "EMAIL"
 
 # Optional: signed releases pushed over the pipe (docs/updates.md). Create the bucket first:
-#   npx wrangler r2 bucket create hivewire-releases
+#   npx wrangler r2 bucket create chute-releases
 # [[r2_buckets]]
 # binding = "RELEASES"
-# bucket_name = "hivewire-releases"
+# bucket_name = "chute-releases"

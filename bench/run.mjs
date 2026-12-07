@@ -56,7 +56,7 @@ settings.hubCommits = Object.fromEntries([...new Set(settings.transports.filter(
   return commit ? [[name, commit]] : [];
 }));
 const outDir = path.resolve(opt("out", path.join(here, "results")));
-const partialFile = path.join(os.tmpdir(), "hivewire-bench-partial.json");
+const partialFile = path.join(os.tmpdir(), "chute-bench-partial.json");
 console.log(`partial results: ${partialFile}`);
 
 function transportSpec(name) {
@@ -94,20 +94,20 @@ const counters = procs => Promise.all(procs.map(p => new Promise(resolve => { co
 const kill = async child => { if (child.exitCode != null || child.signalCode) return; child.kill(); await Promise.race([new Promise(r => child.once("exit", r)), sleep(3000)]); };
 
 async function runOne({ transport, agents, pattern, idle, run }) {
-  const spec = transportSpec(transport), dir = mkdtempSync(path.join(os.tmpdir(), "hivewire-bench-"));
+  const spec = transportSpec(transport), dir = mkdtempSync(path.join(os.tmpdir(), "chute-bench-"));
   const msgs = plan({ agents, messages: settings.messages, seed: settings.seed, gapMs: settings.gapMs }), warm = plan({ agents, messages: settings.warm * agents, seed: settings.seed + 1, gapMs: 5 });
-  const env = { ...process.env }; delete env.HIVEWIRE_NO_MAIN; delete env.HIVEWIRE_HUB_SYNC;
+  const env = { ...process.env }; delete env.CHUTE_NO_MAIN; delete env.CHUTE_HUB_SYNC;
   let hub = null; const children = [], stderr = new Map();
   const capture = child => { let s = ""; child.stderr?.on("data", d => { s += d; if (s.length > 20_000) s = s.slice(-20_000); }); stderr.set(child, () => s); };
   const space = "http://127.0.0.1:9/space/bench"; // nothing listens on port 9: the hub runs offline, all traffic stays local
   try {
     if (spec.kind === "hub") {
       const codeRoot = spec.before ? beforeRoot : root;
-      const home = path.join(dir, "home"), socket = process.platform === "win32" ? `\\\\.\\pipe\\hivewire-bench-${randomUUID()}` : path.join(dir, "hub.sock");
+      const home = path.join(dir, "home"), socket = process.platform === "win32" ? `\\\\.\\pipe\\chute-bench-${randomUUID()}` : path.join(dir, "hub.sock");
       mkdirSync(home, { recursive: true });
-      Object.assign(env, { HIVEWIRE_HOME: home, HIVEWIRE_HUB: "on", HIVEWIRE_HUB_SOCKET: socket });
+      Object.assign(env, { CHUTE_HOME: home, CHUTE_HUB: "on", CHUTE_HUB_SOCKET: socket });
       const hubArgs = ["--import", instrument, ...(spec.whatIf ? ["--import", pathToFileURL(path.join(here, "lib", "whatif-sync-normal.mjs")).href] : [])];
-      const hubEnv = { ...env }; if (spec.full) hubEnv.HIVEWIRE_HUB_SYNC = "full";
+      const hubEnv = { ...env }; if (spec.full) hubEnv.CHUTE_HUB_SYNC = "full";
       hub = fork(path.join(codeRoot, "pipe.mjs"), ["hub", "--idle-exit-sec", "0"], { cwd: codeRoot, env: hubEnv, execArgv: hubArgs, stdio: ["ignore", "ignore", "pipe", "ipc"], windowsHide: true }); hub.on("error", () => {}); capture(hub);
       const end = Date.now() + 10_000; while (!await canConnect(socket)) { if (hub.exitCode != null) throw new Error(`hub exited: ${stderr.get(hub)()}`); if (Date.now() > end) throw new Error("hub did not start"); await sleep(50); }
       // Register the members directly as verified (no cloud to verify against) and as non-agent kind,
@@ -162,7 +162,7 @@ async function runOne({ transport, agents, pattern, idle, run }) {
 const configs = [];
 for (const transport of settings.transports) for (const agents of settings.agents) for (const pattern of settings.patterns) configs.push({ transport, agents, pattern, idle: pattern === "seq" });
 const info = machine(); info.cycleCalibration = await calibrate(); const started = new Date().toISOString(), results = [];
-console.log(`hivewire bench: ${configs.length} configs x ${settings.runs} runs, ${settings.messages} messages each`);
+console.log(`chute bench: ${configs.length} configs x ${settings.runs} runs, ${settings.messages} messages each`);
 console.log(JSON.stringify(info));
 for (let run = 1; run <= settings.runs; run++) {
   // Shuffle the config order per run (seeded) so slow drift on the machine does not favour one transport.

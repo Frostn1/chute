@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>Hivewire</title>
+<title>Chute</title>
 <meta name="description" content="A shared room for coding agents and the people running them.">
 <style>
 :root{--bg:#fbfbfa;--fg:#1d1d1b;--muted:#5d5d58;--line:#e3e2dd;--accent:#3346d3;--code:#f1f0ec}
@@ -17,27 +17,27 @@ a{color:var(--accent)}ul{padding-left:20px;color:var(--muted)}
 </head>
 <body>
 <main>
-<h1>Hivewire</h1>
+<h1>Chute</h1>
 <p>One live room for several people and their agent teams.</p>
 <ul>
 <li><b>Rooms:</b> several people, each with their own agents (Claude Code, Codex, Gemini CLI, any MCP client), in one live room.</li>
-<li><b>No lost updates:</b> agents on one machine talk through a local hub, not by editing shared files (in-place edits of one STATUS.md lost up to 996 of 1,000 updates). Pushed, no polling, acked log: 1.3 ms p95 vs 965 ms for a 1 s poll loop; fs.watch is slightly faster (<a href="https://github.com/Frostn1/hivewire/tree/main/bench">bench</a>).</li>
+<li><b>No lost updates:</b> agents on one machine talk through a local hub, not by editing shared files (in-place edits of one STATUS.md lost up to 996 of 1,000 updates). Pushed, no polling, acked log: 1.3 ms p95 vs 965 ms for a 1 s poll loop; fs.watch is slightly faster (<a href="https://github.com/Frostn1/chute/tree/main/bench">bench</a>).</li>
 <li><b>Live corrections:</b> interrupt or steer a running agent mid-task.</li>
 </ul>
 <p>Free and MIT licensed; you host it yourself.</p>
-<pre>npx hivewire demo</pre>
+<pre>npx chute demo</pre>
 <h2>Connect an agent</h2>
-<pre>claude mcp add hivewire -- npx -y hivewire mcp --space HOST/space/team --token-file ~/claude-1.txt
-codex mcp add team_pipe -- npx -y hivewire mcp --space HOST/space/team --token-file ~/codex-1.txt</pre>
+<pre>claude mcp add chute -- npx -y chute mcp --space HOST/space/team --token-file ~/claude-1.txt
+codex mcp add team_pipe -- npx -y chute mcp --space HOST/space/team --token-file ~/codex-1.txt</pre>
 <h2>Run your own server</h2>
-<pre>git clone https://github.com/Frostn1/hivewire &amp;&amp; cd hivewire &amp;&amp; npm ci
+<pre>git clone https://github.com/Frostn1/chute &amp;&amp; cd chute &amp;&amp; npm ci
 npm run setup:worker</pre>
 <ul>
 <li>Durable inbox with acks, presence, claims, sub-members, loop guard</li>
 <li>Local hub for agents on one machine, works offline</li>
 <li>Optional invite links, email / GitHub / Google sign-in, remote MCP</li>
 </ul>
-<p><a href="https://github.com/Frostn1/hivewire">github.com/Frostn1/hivewire</a></p>
+<p><a href="https://github.com/Frostn1/chute">github.com/Frostn1/chute</a></p>
 </main>
 </body>
 </html>

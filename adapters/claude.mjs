@@ -37,7 +37,7 @@ export default function create(ctx) {
       let rules = tools ? "Room messages arrive as [pipe #id kind from name]. Send every room message with mcp__pipe__pipe_send; thinking an answer is not sending it. Answer a question (reply_to its id) before your next other tool call." : ctx.rules || "";
       if (ctx.options.bgPrompt !== "off") rules += `${rules ? "\n\n" : ""}Run shell commands that may take over 15 seconds with run_in_background: true and check them in steps under 15 seconds, so room messages reach you. If a message says to stop or change that work, stop the background task first.`;
       if (tools) {
-        const mcp = { mcpServers: { pipe: { command: process.execPath, args: [ctx.pipeCli, "mcp", "--space", ctx.space, "--tools", "send,who"], env: { HIVEWIRE_PRESENCE: "0", HIVEWIRE_TOKEN_FILE: ctx.tokenFile } } } };
+        const mcp = { mcpServers: { pipe: { command: process.execPath, args: [ctx.pipeCli, "mcp", "--space", ctx.space, "--tools", "send,who"], env: { CHUTE_PRESENCE: "0", CHUTE_TOKEN_FILE: ctx.tokenFile } } } };
         const mcpFile = join(dir, "mcp.json");
         writeFileSync(mcpFile, JSON.stringify(mcp));
         args.push("--mcp-config", q(mcpFile), "--allowedTools", "mcp__pipe__pipe_send,mcp__pipe__pipe_who");

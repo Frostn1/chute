@@ -33,17 +33,17 @@ test("presence reports auxiliary metadata when no direct client is live", () => 
   assert.equal(space.presence()[0].client, "");
 });
 
-test("a WebSocket authenticates with the bearer subprotocol and gets hivewire back", async () => {
+test("a WebSocket authenticates with the bearer subprotocol and gets chute back", async () => {
   const { db, ctx } = context(), space = new Space(ctx, {});
   const token = (await (await space.fetch(new Request("https://x/admin/space/test/members", { method: "POST", headers: { "x-pipe-admin": "1" }, body: JSON.stringify({ name: "agent", kind: "agent" }) }))).json()).token;
   const OriginalPair = globalThis.WebSocketPair, OriginalResponse = globalThis.Response, sent = [];
   globalThis.WebSocketPair = class { constructor() { this.client = {}; this.server = { readyState: 1, serializeAttachment(value) { this.attachment = value; }, deserializeAttachment() { return this.attachment; }, send(value) { sent.push(JSON.parse(value)); } }; } };
   globalThis.Response = class { constructor(body, init) { this.body = body; Object.assign(this, init); } };
   let response;
-  try { response = await space.fetch(new Request("https://x/space/test/ws?provider=cli", { headers: { Upgrade: "websocket", "Sec-WebSocket-Protocol": `hivewire, hivewire.bearer.${token}` } })); }
+  try { response = await space.fetch(new Request("https://x/space/test/ws?provider=cli", { headers: { Upgrade: "websocket", "Sec-WebSocket-Protocol": `chute, chute.bearer.${token}` } })); }
   finally { globalThis.WebSocketPair = OriginalPair; globalThis.Response = OriginalResponse; }
   assert.equal(response.status, 101);
-  assert.equal(response.headers["sec-websocket-protocol"], "hivewire");
+  assert.equal(response.headers["sec-websocket-protocol"], "chute");
   assert.deepEqual(sent[0].you, { name: "agent", kind: "agent" });
   assert.equal(db.prepare("SELECT provider FROM presence WHERE name='agent'").get().provider, "cli");
 });

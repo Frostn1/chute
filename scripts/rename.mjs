@@ -2,9 +2,9 @@
 // Rename the project everywhere from the single source of truth, name.config.json.
 //   node scripts/rename.mjs <new-name> [--dry-run]
 // The current name comes from name.config.json. Three forms are rewritten, all derived from it:
-//   lower  hivewire   package, bin, MCP server name, worker name, ~/.hivewire, URLs
-//   UPPER  HIVEWIRE   env var prefix (HIVEWIRE_HOME ...); hyphens become underscores
-//   Title  Hivewire   prose ("Hivewire connects ..."); hyphens become spaces
+//   lower  chute   package, bin, MCP server name, worker name, ~/.chute, URLs
+//   UPPER  CHUTE   env var prefix (CHUTE_HOME ...); hyphens become underscores
+//   Title  Chute   prose ("Chute connects ..."); hyphens become spaces
 // Only files git knows about (tracked or not ignored) are touched, so node_modules and build output are left alone.
 import { execFileSync } from "node:child_process";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -27,7 +27,7 @@ export function rewrite(text, from, to) {
   const a = forms(from), b = forms(to);
   let count = 0;
   for (const key of ["title", "upper", "lower"]) {
-    // Whole-token match: not glued to other letters or digits (so "hivewire-worker" and "HIVEWIRE_HOME" match, "pipenames" does not).
+    // Whole-token match: not glued to other letters or digits (so "chute-worker" and "CHUTE_HOME" match, "pipenames" does not).
     // A preceding escape such as \n in a string literal also counts as a boundary.
     const pattern = new RegExp(`(?:(?<![A-Za-z0-9])|(?<=\\\\[nrt]))${escape(a[key])}(?![A-Za-z0-9])`, "g");
     text = text.replace(pattern, () => { count++; return b[key]; });

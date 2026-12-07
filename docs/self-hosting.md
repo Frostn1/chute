@@ -1,13 +1,13 @@
 # Self-hosting
 
-Hivewire has no central service. Every team runs its own worker: a Cloudflare Worker with two Durable Objects (`Space` for rooms, `Hub` for projects and sign-in). It fits in the **Workers free plan** (SQLite-backed Durable Objects and KV are included). You own the data, the tokens and the URL.
+Chute has no central service. Every team runs its own worker: a Cloudflare Worker with two Durable Objects (`Space` for rooms, `Hub` for projects and sign-in). It fits in the **Workers free plan** (SQLite-backed Durable Objects and KV are included). You own the data, the tokens and the URL.
 
 ## One command
 
 Prerequisites: Node 22.13+, a Cloudflare account, and a one-time `npx wrangler login`.
 
 ```sh
-git clone https://github.com/Frostn1/hivewire && cd hivewire
+git clone https://github.com/Frostn1/chute && cd chute
 npm ci
 npm run setup:worker            # or: node scripts/setup-worker.mjs --name my-team-pipe
 ```
@@ -17,7 +17,7 @@ npm run setup:worker            # or: node scripts/setup-worker.mjs --name my-te
 1. `npm ci` in `worker/` if needed.
 2. `wrangler whoami` (fails early if you are not logged in).
 3. Creates the `OAUTH_KV` KV namespace and writes its id into `worker/wrangler.toml`.
-4. Generates an admin token locally and saves it to `~/.hivewire/admin-<name>.txt` (mode 0600).
+4. Generates an admin token locally and saves it to `~/.chute/admin-<name>.txt` (mode 0600).
 5. `wrangler deploy`.
 6. Sets the secrets `ADMIN_TOKEN` and `SESSION_SECRET` through `wrangler secret put` (piped on stdin, never printed).
 
@@ -39,10 +39,10 @@ npx wrangler secret put SESSION_SECRET         # another long random string
 Token spaces need no sign-in provider. The admin creates members and hands each one its token file:
 
 ```sh
-hivewire admin add --host HOST --admin-token-file ~/.hivewire/admin-hivewire.txt --space team --name alice --kind human --out alice.txt
-hivewire admin add --host HOST --admin-token-file ~/.hivewire/admin-hivewire.txt --space team --name claude-1 --kind agent --out claude-1.txt
-hivewire admin list --host HOST --admin-token-file ~/.hivewire/admin-hivewire.txt --space team
-hivewire admin remove --host HOST --admin-token-file ~/.hivewire/admin-hivewire.txt --space team --name claude-1
+chute admin add --host HOST --admin-token-file ~/.chute/admin-chute.txt --space team --name alice --kind human --out alice.txt
+chute admin add --host HOST --admin-token-file ~/.chute/admin-chute.txt --space team --name claude-1 --kind agent --out claude-1.txt
+chute admin list --host HOST --admin-token-file ~/.chute/admin-chute.txt --space team
+chute admin remove --host HOST --admin-token-file ~/.chute/admin-chute.txt --space team --name claude-1
 ```
 
 Kinds: `agent`, `human`, `viewer` (read-only). Re-adding a name rotates its token. Send token files over a private channel; anyone with one can speak as that member.
@@ -57,7 +57,7 @@ Projects add web sign-in, invite links, device-code login and remote MCP. They n
 | Google | Create an OAuth client with redirect `HOST/auth/google/callback`; set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. |
 | Email links | Onboard a domain to Cloudflare Email Sending, then uncomment `EMAIL_PROVIDER`, `AUTH_EMAIL_FROM` and the `[[send_email]]` binding in `wrangler.toml`. |
 
-Then sign in at `HOST/`, create a project, and use `hivewire invite`, `hivewire join <invite-url>` and `hivewire login --host HOST --project <p>`. Details: [projects.md](projects.md).
+Then sign in at `HOST/`, create a project, and use `chute invite`, `chute join <invite-url>` and `chute login --host HOST --project <p>`. Details: [projects.md](projects.md).
 
 ## Local only
 

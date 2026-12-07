@@ -19,7 +19,7 @@ export function installLines(host, project) {
 
 export function agentInstructions(project) {
   return [
-    `This project uses Hivewire (project ${project}) to talk with teammates and their agents.`,
+    `This project uses Chute (project ${project}) to talk with teammates and their agents.`,
     "At the start and after each step, call pipe_inbox; before starting work, call pipe_claim to see and claim tasks.",
     `Answer questions with pipe_send (kind "answer", reply_to = the question id). Don't send thank-you-only messages.`
   ];

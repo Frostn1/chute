@@ -13,16 +13,16 @@ const cli = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "pipe.
 
 test("up and invite give two agents a working local room; only the human interrupts", { timeout: 20000 }, async () => {
   const home = await mkdtemp(path.join(process.cwd(), ".tmp-room-")), socket = uniqueSocket(), restore = useHubEnv(home, socket, "off"), buses = [];
-  const hw = (...args) => promisify(execFile)(process.execPath, [cli, ...args], { env: { ...process.env, HIVEWIRE_NO_MAIN: "" } }).then(result => result.stdout);
+  const hw = (...args) => promisify(execFile)(process.execPath, [cli, ...args], { env: { ...process.env, CHUTE_NO_MAIN: "" } }).then(result => result.stdout);
   try {
     const up = await hw("up", "--room", "crew");
     assert.match(up, /mcp --space local:crew --token-file ".*agent-1\.token"/);
-    // The follow-up commands must run as printed, also after "npx hivewire up" where no hivewire is on PATH.
+    // The follow-up commands must run as printed, also after "npx chute up" where no chute is on PATH.
     assert.match(up, /^Add another agent or a teammate: node ".*pipe\.mjs" invite$/m);
     assert.match(up, /^Watch the room: +node ".*pipe\.mjs" tail --space local:crew --token-file ".*you\.token"$/m);
     const invite = await hw("invite");
     assert.match(invite, /mcp --space local:crew --token-file ".*agent-2\.token"/);
-    assert.match(invite, /^Shared folder: .*HIVEWIRE_TOKEN_FILE="[^"]*agent-2\.token"/m);
+    assert.match(invite, /^Shared folder: .*CHUTE_TOKEN_FILE="[^"]*agent-2\.token"/m);
     const token = name => readFile(path.join(home, "rooms", "crew", `${name}.token`), "utf8").then(value => value.trim()), got = [];
     const one = connectSpace({ url: "local:crew", token: await token("agent-1"), onMsg: env => got.push(env) }), two = connectSpace({ url: "local:crew", token: await token("agent-2") }); buses.push(one, two);
     await waitFor(() => one.me === "agent-1" && two.me === "agent-2", 5000, "both agents");
@@ -43,7 +43,7 @@ test("up and invite give two agents a working local room; only the human interru
 
 test("local room claims refuse overlapping files and expire when the holder goes quiet", { timeout: 20000 }, async () => {
   const home = await mkdtemp(path.join(process.cwd(), ".tmp-room-")), socket = uniqueSocket(), restore = useHubEnv(home, socket, "off");
-  const hw = (...args) => promisify(execFile)(process.execPath, [cli, ...args], { env: { ...process.env, HIVEWIRE_NO_MAIN: "", HIVEWIRE_CLAIM_TTL_SEC: "1" } }).then(result => result.stdout);
+  const hw = (...args) => promisify(execFile)(process.execPath, [cli, ...args], { env: { ...process.env, CHUTE_NO_MAIN: "", CHUTE_CLAIM_TTL_SEC: "1" } }).then(result => result.stdout);
   const claim = (name, files) => hw("claim", "--space", "local:crew", "--token-file", path.join(home, "rooms", "crew", `${name}.token`), "--action", "claim", "--task", "work", "--files", files).then(JSON.parse);
   try {
     await hw("up", "--room", "crew"); await hw("invite");
@@ -57,7 +57,7 @@ test("local room claims refuse overlapping files and expire when the holder goes
 
 test("a final report or a lost connection closes the holder's claims and tells the agent that was refused", { timeout: 20000 }, async () => {
   const home = await mkdtemp(path.join(process.cwd(), ".tmp-room-")), socket = uniqueSocket(), restore = useHubEnv(home, socket, "off"), buses = [];
-  const hw = (...args) => promisify(execFile)(process.execPath, [cli, ...args], { env: { ...process.env, HIVEWIRE_NO_MAIN: "", HIVEWIRE_CLAIM_GRACE_SEC: "1" } }).then(result => result.stdout);
+  const hw = (...args) => promisify(execFile)(process.execPath, [cli, ...args], { env: { ...process.env, CHUTE_NO_MAIN: "", CHUTE_CLAIM_GRACE_SEC: "1" } }).then(result => result.stdout);
   const as = name => ["--space", "local:crew", "--token-file", path.join(home, "rooms", "crew", `${name}.token`)];
   const claim = name => hw("claim", ...as(name), "--action", "claim", "--task", "text", "--files", "src/text.js").then(JSON.parse);
   const attach = async name => { const bus = connectSpace({ url: "local:crew", token: (await readFile(path.join(home, "rooms", "crew", `${name}.token`), "utf8")).trim() }); buses.push(bus); await waitFor(() => bus.me === name, 5000, name); return bus; };
@@ -77,7 +77,7 @@ test("a final report or a lost connection closes the holder's claims and tells t
 
 test("a changed note in a local room briefs the holder of an overlapping claim", { timeout: 20000 }, async () => {
   const home = await mkdtemp(path.join(process.cwd(), ".tmp-room-")), socket = uniqueSocket(), restore = useHubEnv(home, socket, "off");
-  const hw = (...args) => promisify(execFile)(process.execPath, [cli, ...args], { env: { ...process.env, HIVEWIRE_NO_MAIN: "" } }).then(result => result.stdout);
+  const hw = (...args) => promisify(execFile)(process.execPath, [cli, ...args], { env: { ...process.env, CHUTE_NO_MAIN: "" } }).then(result => result.stdout);
   const as = name => ["--space", "local:crew", "--token-file", path.join(home, "rooms", "crew", `${name}.token`)];
   try {
     await hw("up", "--room", "crew"); await hw("invite");
@@ -89,7 +89,7 @@ test("a changed note in a local room briefs the holder of an overlapping claim",
 
 test("an agent invited after a room decision gets it as a summary on its first inbox read", { timeout: 20000 }, async () => {
   const home = await mkdtemp(path.join(process.cwd(), ".tmp-room-")), socket = uniqueSocket(), restore = useHubEnv(home, socket, "off");
-  const hw = (...args) => promisify(execFile)(process.execPath, [cli, ...args], { env: { ...process.env, HIVEWIRE_NO_MAIN: "" } }).then(result => result.stdout);
+  const hw = (...args) => promisify(execFile)(process.execPath, [cli, ...args], { env: { ...process.env, CHUTE_NO_MAIN: "" } }).then(result => result.stdout);
   const as = name => ["--space", "local:crew", "--token-file", path.join(home, "rooms", "crew", `${name}.token`)];
   const inbox = async name => JSON.parse(await hw("inbox", ...as(name), "--json")).messages;
   try {
@@ -98,7 +98,7 @@ test("an agent invited after a room decision gets it as a summary on its first i
     await hw("invite");
     const [summary, ...rest] = await inbox("agent-2");
     assert.deepEqual(rest, []);
-    assert.equal(summary.from, "hivewire");
+    assert.equal(summary.from, "chute");
     assert.match(summary.text, /^Room decisions made before you joined:\n- \d{4}-\d\d-\d\d agent-1: tabs, not spaces$/);
     assert.equal((await inbox("agent-2")).length, 1);
     assert.deepEqual((await inbox("you")).map(item => item.text), ["tabs, not spaces"]);

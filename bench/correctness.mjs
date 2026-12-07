@@ -65,7 +65,7 @@ if (process.env.BENCH_ROLE) {
   const updates = Number(opt("updates", 250)), bytes = Number(opt("bytes", 200)), outDir = path.resolve(opt("out", path.join(here, "results")));
   const modes = ["append", "rmw", "rmw-rename", "rmw-lock"], results = [];
   for (const mode of modes) for (let run = 1; run <= 3; run++) {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hivewire-correct-")), file = path.join(dir, "STATUS.md");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "chute-correct-")), file = path.join(dir, "STATUS.md");
     fs.writeFileSync(file, "");
     const spawnRole = name => fork(fileURLToPath(import.meta.url), [], { env: { ...process.env, BENCH_ROLE: JSON.stringify({ mode, file, name, updates, bytes }) }, stdio: ["ignore", "ignore", "inherit", "ipc"], windowsHide: true });
     const reader = spawnRole("reader"), writers = ["w1", "w2", "w3", "w4"].map(spawnRole);

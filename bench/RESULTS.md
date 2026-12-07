@@ -11,7 +11,7 @@ Cells show the median of 5 runs, with [min–max] across runs. Only claims that 
 
 - Messages are group-committed: one SQLite transaction holds the id, the envelope, the inbox rows and acks of everything that arrived in one event-loop turn (at most 64 messages), instead of about four separate commits per message.
 - A connected recipient gets the message pushed from memory before the transaction commits, so delivery no longer waits for the disk. The sender's `sent` confirmation, and the inbox row, come when the batch commits.
-- The default is now `synchronous=NORMAL` (WAL). `{"hub":{"durability":"full"}}` or `HIVEWIRE_HUB_SYNC=full` keeps an fsync on every commit.
+- The default is now `synchronous=NORMAL` (WAL). `{"hub":{"durability":"full"}}` or `CHUTE_HUB_SYNC=full` keeps an fsync on every commit.
 - Two unindexed table scans per message are gone (rate-limit lookup, reply-parent lookup), prepared statements are cached, and broadcast frames are serialized once.
 
 The "before the fix" rows below were re-measured in this same session from a checkout of the previous commit (`aac1139`), so before and after ran under the same conditions. The earlier run's full results are kept at the end of this file.
