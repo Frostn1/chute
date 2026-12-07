@@ -62,7 +62,7 @@ export default function create(ctx) {
           if (interrupt && event.response?.request_id === interrupt.request_id) { interrupt.controlDone = true; if (event.response?.subtype === "error") interrupt.resultDone = true; finishInterrupt(); }
         }
         // Context = what the last request sent: fresh input plus cache reads and writes. Window and session cost come with each result.
-        const usage = event.type === "assistant" && event.message?.usage;
+        const usage = event.type === "assistant" && !event.parent_tool_use_id && event.message?.usage; // a subagent's own context is not this agent's
         if (usage) meter.context = (usage.input_tokens || 0) + (usage.cache_read_input_tokens || 0) + (usage.cache_creation_input_tokens || 0);
         if (event.type === "result") { const window = Object.values(event.modelUsage || {}).map(item => item.contextWindow).find(Boolean); if (window) meter.window = window; if (typeof event.total_cost_usd === "number") meter.cost = event.total_cost_usd; }
         if (event.type === "assistant") for (const item of event.message?.content || []) { if (item.type === "text") ctx.emit(item.text + "\n"); if (item.type === "tool_use") ctx.log("tool-use", { name: item.name }); }

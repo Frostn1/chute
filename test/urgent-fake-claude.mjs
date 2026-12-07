@@ -4,7 +4,7 @@ const log = value => appendFileSync(process.env.FAKE_LOG, JSON.stringify(value) 
 log({ argv: process.argv.slice(2) });
 let timer = null, queued = [];
 const send = value => process.stdout.write(JSON.stringify(value) + "\n");
-function turn(line) { send({ type: "user", message: line.message }); send({ type: "assistant", message: { usage: { input_tokens: 2, cache_read_input_tokens: 49287, cache_creation_input_tokens: 25900, output_tokens: 6 }, content: [{ type: "tool_use", name: "Bash", input: { command: "slow" } }] } }); timer = setTimeout(done, Number(process.env.FAKE_TOOL_MS || 120000)); }
+function turn(line) { send({ type: "user", message: line.message }); send({ type: "assistant", message: { usage: { input_tokens: 2, cache_read_input_tokens: 49287, cache_creation_input_tokens: 25900, output_tokens: 6 }, content: [{ type: "tool_use", name: "Bash", input: { command: "slow" } }] } }); send({ type: "assistant", parent_tool_use_id: "toolu_sub", message: { usage: { input_tokens: 9000, output_tokens: 1 }, content: [] } }); timer = setTimeout(done, Number(process.env.FAKE_TOOL_MS || 120000)); }
 function done() { timer = null; send({ type: "result", subtype: "success", total_cost_usd: 0.0159, modelUsage: { "claude-haiku-5-5": { contextWindow: 1000000 } } }); const next = queued.shift(); if (next) turn(next); }
 createInterface({ input: process.stdin }).on("line", raw => {
   const line = JSON.parse(raw); log({ ts: Date.now(), line });
