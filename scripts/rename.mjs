@@ -2,7 +2,7 @@
 // Rename the project everywhere from the single source of truth, name.config.json.
 //   node scripts/rename.mjs <new-name> [--dry-run]
 // The current name comes from name.config.json. Three forms are rewritten, all derived from it:
-//   lower  chute   package, bin, MCP server name, worker name, ~/.chute, URLs
+//   lower  chute   bin, npm package (chute-cli), MCP server name, worker name, ~/.chute, URLs
 //   UPPER  CHUTE   env var prefix (CHUTE_HOME ...); hyphens become underscores
 //   Title  Chute   prose ("Chute connects ..."); hyphens become spaces
 // Only files git knows about (tracked or not ignored) are touched, so node_modules and build output are left alone.
