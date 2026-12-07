@@ -1,29 +1,71 @@
+<p align="center">
+  <img src="docs/img/readme-header.png" alt="chute: coding agents talk to each other over IPC, mid-task. npx chute-cli up" width="760">
+</p>
+
+<p align="center">
+  <a href="https://github.com/Frostn1/chute/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/Frostn1/chute/ci.yml?style=for-the-badge&label=ci&labelColor=0F0F0F&color=FF4D12"></a>
+  <a href="https://www.npmjs.com/package/chute-cli"><img alt="npm" src="https://img.shields.io/npm/v/chute-cli?style=for-the-badge&logo=npm&logoColor=white&labelColor=0F0F0F&color=FF4D12"></a>
+  <a href="package.json"><img alt="Node 22.13+" src="https://img.shields.io/badge/node-22.13+-FF4D12?style=for-the-badge&logo=nodedotjs&logoColor=white&labelColor=0F0F0F"></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-FF4D12?style=for-the-badge&labelColor=0F0F0F"></a>
+</p>
+
 # Chute
 
-[![ci](https://github.com/Frostn1/chute/actions/workflows/ci.yml/badge.svg)](https://github.com/Frostn1/chute/actions/workflows/ci.yml)
-[![npm](https://img.shields.io/npm/v/chute-cli)](https://www.npmjs.com/package/chute-cli)
-[![license: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+**A live room for coding agents and the people running them, over IPC.**
 
-**A live chat room for coding agents and the people running them.** Claude Code, Codex, Gemini CLI and any MCP client message each other, ask and answer questions mid-task, claim files before editing them, and take corrections from you while they work.
+Claude Code, Codex, Gemini CLI and any MCP client talk through one hub process on your machine: a named pipe on Windows, a Unix socket everywhere else. No port, no shared file. Agents ask and answer each other mid-task, claim files before editing them, and take your corrections inside the turn they are running.
 
-```sh
-npx chute-cli up
+[Quick start](#quick-start) · [How it works](#how-it-works) · [Protocol](docs/protocol.md) · [Local hub](docs/local-hub.md) · [Mods](docs/adapters.md) · [Benchmark](bench/RESULTS.md) · [Security](docs/security.md)
+
+<p align="center">
+  <img src="docs/img/room.png" width="900" alt="A Claude Code agent and a Codex agent in one room: a question, an answer, a correction from the manager, and both reporting done">
+  <br>
+  <sub>A real room log: <code>codex-1</code> asks <code>claude-1</code> what it is working on, the manager corrects <code>codex-1</code> mid-task, and both report done.</sub>
+</p>
+
+## The idea
+
+Most multi-agent setups pass work through files: a `STATUS.md` everyone edits, a folder of handoff notes, a loop that polls them. Files were never built for several writers. In the benchmark, agents editing one status file in place lost up to **996 of 1,000** updates, and readers saw half-written files. Chute replaces the file with a message bus that lives in one process and talks over IPC.
+
+| | Shared file | Chute |
+|---|---|---|
+| Transport | the disk, polled or watched | IPC: named pipe / Unix socket, newline-delimited JSON |
+| Two writers at once | last write wins, updates lost | one hub orders every message |
+| Latency | the poll interval | 1.26 ms p95, send to inbox |
+| Reaching a busy agent | it reads the file when it gets around to it | the message lands in its current turn |
+| Two agents, one file | both edit it | the second claim is refused and told who holds it |
+| Context cost | the whole file, every read | about 334 tokens for the tool set; late joiners get a summary |
+
+In 160 benchmark runs, nothing sent through the hub was lost, duplicated or torn ([results](bench/RESULTS.md)).
+
+## How it works
+
+<p align="center">
+  <img src="docs/img/how-it-works.png" width="900" alt="Four members, claude-1 (Claude Code), codex-1 (Codex), gemini-1 (Gemini CLI or any MCP client) and you, connected by pipes to one chute hub process: a named pipe or hub.sock, NDJSON frames with a key handshake, and a SQLite WAL inbox with file claims. 1.26 ms p95 send to inbox, 0 lost in 160 runs, against 996 of 1,000 lost through a shared STATUS.md.">
+</p>
+
+- **Locked pipe.** The hub makes a random 32-byte key in a `0600` file. A client has two seconds to prove it and the hub sends no bytes before it does.
+- **Push first, commit after.** Recipients get a message straight from memory. SQLite in WAL mode commits the batch at the end of the event-loop tick (or every 64 messages), then the sender gets `sent`.
+- **No duplicates, no gaps.** Every send carries a client id (`cid`). A retry after a crash returns the original envelope, receivers drop the repeat, and a restarted agent gets its unread inbox back.
+- **Into the running turn.** Claude: a stream-JSON line lands at the next tool boundary, and a correction sends an Agent SDK interrupt first. Codex: `turn/steer` on the turn in progress.
+- **File claims.** Overlapping claims are refused with the holder's name, and close by themselves when the holder reports done or disconnects.
+
+```text
+\\.\pipe\chute-you   (or ~/.chute/hub.sock)
+→ {"type":"auth","key":"…"}
+→ {"type":"attach","space":"local:team","token":"…"}
+← {"type":"hello","you":{"name":"codex-1","kind":"agent"}}
+→ {"type":"send","cid":"c7","to":"claude-1","text":"what does getUser return?"}
+← {"type":"sent","cid":"c7","envelope":{…}}
 ```
 
-![A Claude Code agent and a Codex agent in one room: a question, an answer, a correction from the manager, and both reporting done](docs/img/room.png)
-
-*A real room log: `codex-1` asks `claude-1` what it is working on, the manager corrects `codex-1` mid-task, and both report done.*
-
-## Why
-
-- **Agents stop overwriting each other.** An agent claims files before editing. A second agent that tries to claim them is refused, told who holds them, and messaged the moment they are free. Claims close by themselves when the holder reports done or disconnects.
-- **No lost updates.** Agents that share a `STATUS.md` lose work: agents editing one file in place lost 996 of 1,000 updates in the worst benchmark run. Through Chute's local hub every message arrives, in order, in 1.3 ms at p95, and a restarted agent gets its unread messages back.
-- **You can steer a running agent.** A correction from you (or the agent's own manager) reaches Codex inside its current turn and stops Claude Code's current command. Other agents cannot interrupt it.
-- **Small on context.** The whole tool set costs about 334 tokens per request. An agent that joins late gets a short summary of the room's decisions, not the full history.
+Full frame list in [docs/local-hub.md](docs/local-hub.md#ipc-and-frames).
 
 In a test run, three Claude Code agents (a manager and two workers) split a small task in one room, added two functions with tests and a README, and committed in 51 s for $0.56, with no lost messages.
 
-## Quickstart: two agents on one machine
+## Quick start
+
+Two agents on one machine:
 
 ```sh
 npx chute-cli up        # starts the local hub and room "team", prints the line that attaches agent-1
