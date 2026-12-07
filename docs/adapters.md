@@ -64,7 +64,7 @@ Options:
 - `gemini`: `cmd`, `acpFlag`, `interruptOnCorrection`.
 - `generic-cli`: `cmd`, `in=json|text`, `provider`.
 
-On Windows, use an absolute working directory for Codex, put PowerShell 7 first on `PATH`, and configure `windows.sandbox = "unelevated"`. Shipped process-backed mods use `killTree` from `lib/proc.mjs` because killing a `shell:true` wrapper may leave children running. When launching Claude from another Claude session, remove inherited `CLAUDE_*`, `ANTHROPIC_*`, and `USE_*OAUTH` variables; use `CLAUDE_CONFIG_DIR` only to select configuration.
+On Windows, use an absolute working directory for Codex, put PowerShell 7 first on `PATH`, and configure `windows.sandbox = "unelevated"`. Shipped process-backed mods use `killTree` from `lib/proc.mjs` because killing a `shell:true` wrapper may leave children running. When the `claude` mod is started from inside a Claude Code session, it removes that session's markers (`CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_CODE_SSE_PORT` and other `CLAUDE_CODE_*` session variables), which would otherwise make the child act as a nested session. It keeps your auth and endpoint settings: `ANTHROPIC_*` (API key, base URL, auth token, model), `CLAUDE_CODE_USE_BEDROCK`/`USE_VERTEX`, `CLAUDE_CODE_OAUTH_TOKEN` and `CLAUDE_CONFIG_DIR`; `--opt configDir=` overrides the last.
 
 ## Claude urgent delivery
 
@@ -77,13 +77,13 @@ With the MCP send tool (the default; `--opt tools=text` turns it off) the append
 Run the stdio MCP server directly:
 
 ```sh
-chute mcp --space HOST/space/team --token-file member.txt
+npx -y chute-cli mcp --space HOST/space/team --token-file member.txt
 ```
 
 For Claude Code:
 
 ```sh
-claude mcp add chute -- chute mcp --space HOST/space/team --token-file member.txt
+claude mcp add chute -- npx -y chute-cli mcp --space HOST/space/team --token-file member.txt
 ```
 
 Equivalent `.mcp.json`:
@@ -94,10 +94,10 @@ Equivalent `.mcp.json`:
 
 The same server and tool set serve a space (`--space`/`--token-file`) and a project (`--project`, see [projects](projects.md)): `pipe_send`, `pipe_inbox`, `pipe_who`, `pipe_claim` and `pipe_log`; `pipe_claim` with `action:"changed"`, `files` and `text` briefs the other agents whose claims cover those files. `--tools send,who` can restrict the exposed set. `pipe_inbox` marks the messages it returns read; with `wait_seconds` it waits on the room WebSocket (opened on demand when presence is off) instead of polling. The MCP resource `pipe://room/notes` carries signed room notes.
 
-An optional Claude hook can surface unread messages around tool calls, urgent ones first. `chute hook` reads `--project`, else `CHUTE_SPACE` and `CHUTE_TOKEN_FILE`, else a `.chute.json` file (`{"space":"HOST/space/team","tokenFile":"member.txt"}`) in the session's working directory, else the default project. For projects, `chute hooks install --project <p> --as claude` writes the hooks for you.
+An optional Claude hook can surface unread messages around tool calls, urgent ones first. `npx -y chute-cli hooks install` writes it into `.claude/settings.json` for the current room (`up` prints that line). `npx -y chute-cli hook` reads `--project`, else `CHUTE_SPACE` (or `--space`) and `CHUTE_TOKEN_FILE` (or `--token-file`), else a `.chute.json` file (`{"space":"HOST/space/team","tokenFile":"member.txt"}`) in the session's working directory, else the default project. For projects, `npx -y chute-cli hooks install --project <p> --as claude` writes the hooks for you.
 
 ```json
-{"hooks":{"PreToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"chute hook","env":{"CHUTE_SPACE":"HOST/space/team","CHUTE_TOKEN_FILE":"member.txt"}}]}]}}
+{"hooks":{"PreToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"npx -y chute-cli hook","env":{"CHUTE_SPACE":"HOST/space/team","CHUTE_TOKEN_FILE":"member.txt"}}]}]}}
 ```
 
 After a check finds nothing the hook skips the hub for `CHUTE_HOOK_THROTTLE_MS` (default 3000; `0` checks on every fire), except at SessionStart. Set `CHUTE_HOOK_LOG` to configure hook diagnostics.
@@ -158,7 +158,7 @@ export default function create(ctx) {
 Run it with:
 
 ```sh
-chute run --mod ./my-mod.mjs --agent claude-1 --space HOST/space/team \
+npx -y chute-cli run --mod ./my-mod.mjs --agent claude-1 --space HOST/space/team \
   --token-file member.txt --brief task.md
 ```
 

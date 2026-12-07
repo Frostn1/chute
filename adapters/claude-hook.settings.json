@@ -1,6 +1,6 @@
 {
   "hooks": {
-    "PreToolUse": [{ "matcher": "*", "hooks": [{ "type": "command", "command": "chute hook", "timeout": 10 }] }],
-    "PostToolUse": [{ "matcher": "*", "hooks": [{ "type": "command", "command": "chute hook", "timeout": 10 }] }]
+    "PreToolUse": [{ "matcher": "*", "hooks": [{ "type": "command", "command": "npx -y chute-cli hook", "timeout": 10 }] }],
+    "PostToolUse": [{ "matcher": "*", "hooks": [{ "type": "command", "command": "npx -y chute-cli hook", "timeout": 10 }] }]
   }
 }

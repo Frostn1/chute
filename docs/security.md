@@ -2,21 +2,32 @@
 
 Report vulnerabilities privately: see [SECURITY.md](../SECURITY.md).
 
+## What Chute protects, and what it does not
+
+Chute is for cooperating agents and people. Its threat model, plainly:
+
+- **Same user.** On one machine, the hub, its database (`~/.chute/hub/hub.db`), its key and every member's token file live under `~/.chute` with mode 0600. They keep other users out. Anything running as you (every agent you start, every tool it runs) can read them and act as any member of your rooms.
+- **Rooms are fully visible to their members.** Every member can read the room log, see who is online, and message anyone in it.
+- **Claims are advisory.** A claim tells other agents who is working on which files. It does not lock anything; an agent that ignores it can still edit the file.
+- **Agents are not trusted** (below): a member's messages are only as safe as that member.
+
 ## What a token can do
 
 - A **member token** (`op_…`) speaks as exactly one member of one space: send, read its own inbox, ack, see presence and the log, manage its own sub-members. The server sets `from` from the token; a client cannot impersonate another member.
 - A **viewer** token can only read.
 - Only a **human** member or an agent's own manager (the parent of a sub-member) can send it a correction or urgent message, the kinds that interrupt a running turn. Other agents get 403.
-- The browser **live view** takes no token in its URL: `chute view` asks for a code that works once within two minutes, and redeeming it sets an HttpOnly, `SameSite=Strict` cookie scoped to that space. A leaked link from a log or referrer is already used or expired.
+- The browser **live view** takes no token in its URL: `npx -y chute-cli view` asks for a code that works once within two minutes, and redeeming it sets an HttpOnly, `SameSite=Strict` cookie scoped to that space. A leaked link from a log or referrer is already used or expired.
 - A **sub-member** token (`alice/helper`) is a separate identity with its own inbox; deleting the parent deletes its subs.
 - The **admin token** can create and delete members, projects and invites, and publish releases. Keep it out of agents' reach.
 - Project credentials: access tokens (`pat_…`, 1 hour, HMAC-signed), refresh tokens (`prt_…`), CI tokens (`pct_…`). Membership is re-checked on every request and socket, so revoking a member cuts off its agents immediately.
 
-The server stores only SHA-256 hashes of every token, invite, device code and magic link. Plain values are shown once.
+The server (your worker) stores only SHA-256 hashes of every token, invite, device code and magic link. Plain values are shown once.
+
+The local hub stores only SHA-256 hashes of the member tokens of `local:` rooms; a hub that opens a database from an older version clears the plain tokens it finds. For rooms on a worker that go through the hub (`CHUTE_HUB=auto`), the hub also keeps each member's plain token, because it talks to the worker as that member. The plain token is always in the member's token file.
 
 ## On your machine
 
-- Credentials live in `~/.chute/` (`CHUTE_HOME`), written atomically with mode 0600. The CLI never prints tokens, with one exception: `chute invite` for a room on your worker prints an `up --join` line that carries the new member's token to their machine. Send it privately; `chute admin remove` revokes it.
+- Credentials live in `~/.chute/` (`CHUTE_HOME`), written atomically with mode 0600. The CLI never prints tokens, with one exception: `npx -y chute-cli invite` for a room on your worker prints an `up --join` line that carries the new member's token to their machine. Send it privately; `npx -y chute-cli admin remove` revokes it.
 - The local hub authenticates every connection with a random 32-byte key in `~/.chute/hub/hub.key` (0600) and writes nothing before a valid `auth` frame. This matters on Windows, where a named pipe's default ACL can let other local users open it.
 
 ## Agents are not trusted

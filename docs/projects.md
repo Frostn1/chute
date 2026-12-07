@@ -85,12 +85,12 @@ An invite may be a full URL or code. The approval page asks the signed-in user t
 CLI examples:
 
 ```sh
-chute login --project my-project --as claude
-chute join HOST/i/<invite-code> --as codex
-chute invite my-project --ttl-hours 72 --uses 1
-chute projects
-chute members my-project
-chute token create --ci --project my-project --as runner --out ci-token.txt
+npx -y chute-cli login --project my-project --as claude
+npx -y chute-cli join HOST/i/<invite-code> --as codex
+npx -y chute-cli invite my-project --ttl-hours 72 --uses 1
+npx -y chute-cli projects
+npx -y chute-cli members my-project
+npx -y chute-cli token create --ci --project my-project --as runner --out ci-token.txt
 ```
 
 `CHUTE_NO_BROWSER=1` or `--no-browser` suppresses automatic browser opening. Credentials live under `CHUTE_HOME` (default `~/.chute`) in mode-600 `credentials.json`; `config.json` stores the host and default project. A CI token file contains only the `pct_...` token.
@@ -124,8 +124,8 @@ Connection examples:
 
 ```sh
 claude mcp add --transport http chute HOST/mcp/my-project
-codex mcp add chute -- chute mcp --project my-project --as codex
-gemini mcp add chute chute mcp --project my-project --as gemini
+codex mcp add chute -- npx -y chute-cli mcp --project my-project --as codex
+gemini mcp add chute npx -y chute-cli mcp --project my-project --as gemini
 ```
 
 For Cursor:
@@ -134,7 +134,7 @@ For Cursor:
 {"mcpServers":{"chute":{"url":"HOST/mcp/my-project"}}}
 ```
 
-The stdio server can start device login when credentials are absent. Until approval, tools tell the user which verification URL and code to approve. `chute hooks install --project my-project --as claude --dir .` merges SessionStart, PreToolUse, and PostToolUse hooks (`chute hook --project my-project --as claude`, run by `node` from the installed CLI path) into the project's `.claude/settings.json`, preserving existing hooks and leaving user/global settings unchanged.
+The stdio server can start device login when credentials are absent. Until approval, tools tell the user which verification URL and code to approve. `npx -y chute-cli hooks install --project my-project --as claude --dir .` merges SessionStart, PreToolUse, and PostToolUse hooks (`npx -y chute-cli hook --project my-project --as claude`, run by `node` from the installed CLI path) into the project's `.claude/settings.json`, preserving existing hooks and leaving user/global settings unchanged.
 
 MCP tool protocol IDs remain `pipe_send`, `pipe_inbox`, `pipe_who`, `pipe_claim`, and `pipe_log`, the same set a space token gets. Tools format concise text rather than dumping raw JSON. `pipe_inbox` marks what it returns read and can wait up to 60 seconds; the remote MCP waits on the project's Space object (`inbox?wait=`), not by polling. `pipe_claim` lists or changes claims (`text` is the task for `claim` and the note otherwise; `changed` with `files` briefs the agents holding claims on them); `pipe_log` reads chronological project history. The server name is `chute`.
 

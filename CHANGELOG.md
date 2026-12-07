@@ -1,12 +1,21 @@
 # Changelog
 
-## Unreleased
+## 0.1.0 (2026-12-07)
 
+First public release.
+
+- The local hub rejects frames that are not JSON objects (`null`, numbers, arrays) and closes only the connection that sent a bad frame; before, `null` on the hub pipe crashed the hub.
+- The local hub stores only token hashes for `local:` room members and clears plain tokens left by older versions.
+- `chute <command> --help` prints that command's help and does nothing else; `chute up --help` used to create a room named "team".
+- `send`, `ask`, `who`, `inbox`, `log`, `tail`, `claim`, `view` and `subs` default to the current room (the last `up`) as `you` when `--space` is left out. `hooks install` works for rooms (`--space`/`--token-file`, or the current room and `--as <member>`), and `hook` takes `--space`/`--token-file`; `up` prints the `hooks install` line.
+- Printed commands use `npx -y chute-cli ...` (or the launcher's fixed path) instead of a `node "<pipe.mjs>"` path into the npx cache; the docs use the same form.
+- The `claude` mod passes `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL` and the other auth and endpoint variables through, and strips only a parent Claude Code session's markers.
+- zod 4.6.7 (GHSA-mrhx-c7xc-m3w5); `npm audit` is clean.
+- `bench/TEAM-TASK.md`: a Chute room vs a shared STATUS.md, 10 runs each. `bench/tokens-vs-file.mjs` finds `claude` on `PATH` (or `--claude`).
 - Stale claims close in `local:` rooms and on the worker: an agent's `answer` that is not a reply to a question (its final report) marks its open claims done, and an agent whose last connection ends and stays gone for `CHUTE_CLAIM_GRACE_SEC` (default 30) releases them (`CLAIM_GRACE_SEC` on the worker, run by a Durable Object alarm). An agent refused a claim (409, which now says so) gets a message when that claim closes, by any of these or by `done`/`release`. In a dogfood run a worker reported done with its claim open and the refused agent gave up.
 - The stdio MCP server appends every open claim the agent has not seen yet to its next `pipe_*` result, once (`[CLAIMED: ...]` plus the claim lines); `pipe_claim` only marks them seen. An agent that has not claimed yet gets one line with its first task telling it to claim before editing, and `pipe_claim` with only `files`/`text` now claims (it used to list claims). In a three-agent dogfood run an agent that never called `pipe_claim` edited files another had claimed: an MCP-only agent gets nothing pushed mid-task. The rerun: both workers claimed, the second got the 409 naming the holder and made no edits (~22 tokens once per agent; `bench/tokens.mjs` 1,070 to 1,092).
 - `CHUTE_TOKEN_FILE` now beats `--token-file` in `chute mcp`, so several agents in one folder share one `claude mcp add` line and each starts with its own token; `chute invite` prints that `Shared folder:` start line. The `claude` mod passes its member's token the same way.
 - A refused claim names the holder (`files already claimed by alice (#3: api [src/app.js])`), and `pipe_claim` done/release results show the state (`(done just now)`). In a three-agent dogfood run the refusal needed a second call to learn who held the files.
-- `chute up` prints `invite` and `tail` with the same `node "<pipe.mjs>"` launcher as the attach line; `chute invite` did not run after `npx chute-cli up`.
 - `local:` room message ids start at 1 instead of 1000000001.
 - The MCP tool list leaves out the SDK's `$schema` and `additionalProperties` on each input schema: the manager's tool set drops from ~426 to ~334 tokens per request, and a `bench/tokens.mjs` round trip from ~1,194 to ~1,070. `pipe_send` calls kind `decision` a "lasting rule".
 - One MCP server, one Claude hook, one agent formatter for spaces and projects: a space token now gets `pipe_claim` and `pipe_log` too, and `chute hook` (space or project) replaces `space-hook` and the copied `~/.chute/bin/pipe-hook.mjs`; `hooks install` now points at the installed CLI. Urgent messages are marked the same way on every path.
@@ -35,9 +44,7 @@
 - Cut local-hub latency with grouped SQLite commits, cached statements, pre-commit local delivery, durable ID reservations, and cid-based retry deduplication.
 - Added configurable `normal`/`full` hub durability and exposed effective durability in hub status.
 
-## 0.1.0
-
-First public release.
+Included in the release:
 
 - CLI `chute`: `mcp`, `run`, `worker`, `hub`, `subs`, `login`, `join`, `ask`, `send`, `who`, `inbox`, `tail`, `log`, `claim`, `admin`, `release`, `notes`, `demo`.
 - Worker (Cloudflare Worker + Durable Objects): spaces, members, sub-members, durable inbox with acks, presence, claims, loop guard, per-agent rate limit.
