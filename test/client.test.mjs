@@ -48,6 +48,16 @@ test("shared tools format text and automatically acknowledge inbox", async () =>
   assert.deepEqual(claimed, [{ action: "done", id: 4, files: undefined, task: "shipped", note: "shipped" }, { action: "claim", id: undefined, files: ["src/text.js"], task: "src/text.js", note: undefined }]);
 });
 
+test("pipe_claim waits for held files instead of returning the refusal", async () => {
+  const handlers = {}, attempts = [];
+  const { registerPipeTools } = await import("../lib/tools.mjs");
+  registerPipeTools({ registerTool(name, definition, handler) { handlers[name] = handler; } }, {
+    claim: async body => { attempts.push(body); if (attempts.length === 1) throw new Error("POST claim failed: 409 files already claimed by agent-2"); return { claim: { id: 5, agent: "me", task: "truncate", files: ["src/text.js"], last_hb: Date.now() } }; }
+  });
+  assert.equal((await handlers.pipe_claim({ files: ["src/text.js"], text: "truncate" })).content[0].text, "#5 me: truncate [src/text.js] (just now)");
+  assert.equal(attempts.length, 2);
+});
+
 test("hooks install merges idempotently and project hook injects and acks", async t => {
   const fake = await startProjectFake(), home = await mkdtemp(path.join(os.tmpdir(), "pipe-hooks-home-")), root = await mkdtemp(path.join(os.tmpdir(), "pipe-hooks-root-"));
   t.after(async () => { await fake.close(); await rm(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); await rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
