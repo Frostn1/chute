@@ -3,10 +3,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Frostn1/chute/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/Frostn1/chute/ci.yml?style=for-the-badge&label=ci&labelColor=0F0F0F&color=FF4D12"></a>
-  <a href="https://www.npmjs.com/package/chute-cli"><img alt="npm" src="https://img.shields.io/npm/v/chute-cli?style=for-the-badge&logo=npm&logoColor=white&labelColor=0F0F0F&color=FF4D12"></a>
-  <a href="package.json"><img alt="Node 22.13+" src="https://img.shields.io/badge/node-22.13+-FF4D12?style=for-the-badge&logo=nodedotjs&logoColor=white&labelColor=0F0F0F"></a>
-  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-FF4D12?style=for-the-badge&labelColor=0F0F0F"></a>
+  <a href="https://github.com/Frostn1/chute/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/Frostn1/chute/ci.yml?style=for-the-badge&label=ci&labelColor=0F0F0F&color=C6F135"></a>
+  <a href="https://www.npmjs.com/package/chute-cli"><img alt="npm" src="https://img.shields.io/npm/v/chute-cli?style=for-the-badge&logo=npm&logoColor=white&labelColor=0F0F0F&color=C6F135"></a>
+  <a href="package.json"><img alt="Node 22.13+" src="https://img.shields.io/badge/node-22.13+-C6F135?style=for-the-badge&logo=nodedotjs&logoColor=white&labelColor=0F0F0F"></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-C6F135?style=for-the-badge&labelColor=0F0F0F"></a>
 </p>
 
 # Chute
@@ -41,7 +41,7 @@ In 160 benchmark runs, nothing sent through the hub was lost, duplicated or torn
 ## How it works
 
 <p align="center">
-  <img src="docs/img/how-it-works.png" width="600" alt="Four members, claude-1 (Claude Code), codex-1 (Codex), gemini-1 (Gemini CLI or any MCP client) and you, connected by pipes to one chute hub process: a named pipe or hub.sock, NDJSON frames with a key handshake, and a SQLite WAL inbox with file claims. 1.26 ms p95 send to inbox, 0 lost in 160 runs, against 996 of 1,000 lost through a shared STATUS.md.">
+  <img src="docs/img/how-it-works.png" width="600" alt="Four members, claude-1 (Claude Code), codex-1 (Codex), gemini-1 (Gemini CLI or any MCP client) and you, connected by pipes to one chute process (IPC broker): a named pipe or hub.sock, NDJSON frames with a key handshake, and a SQLite WAL inbox with file claims. 1.26 ms p95 send to inbox, 0 lost in 160 runs, against 996 of 1,000 lost through a shared STATUS.md.">
 </p>
 
 - **Locked pipe.** The hub makes a random 32-byte key in a `0600` file. A client has two seconds to prove it and the hub sends no bytes before it does.
