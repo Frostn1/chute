@@ -2,12 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { promisify } from "node:util";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { connectSpace } from "../lib/bus.mjs";
-import { sleep, uniqueSocket, useHubEnv, waitFor } from "./hub-helpers.mjs";
+import { canConnect, sleep, uniqueSocket, useHubEnv, waitFor } from "./hub-helpers.mjs";
 
 const cli = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "pipe.mjs");
 
@@ -17,9 +18,12 @@ test("up and invite give two agents a working local room; only the human interru
   try {
     const up = await hw("up", "--room", "crew");
     assert.match(up, /mcp --space local:crew --token-file ".*agent-1\.token"/);
-    // The follow-up commands must run as printed, also after "npx chute-cli up" where no chute is on PATH.
-    assert.match(up, /^Add another agent or a teammate: node ".*pipe\.mjs" invite$/m);
-    assert.match(up, /^Watch the room: +node ".*pipe\.mjs" tail --space local:crew --token-file ".*you\.token"$/m);
+    // The follow-up commands must run as printed after "npx chute-cli up": no chute on PATH, and no path into the npx cache.
+    assert.match(up, /claude mcp add chute -- npx -y chute-cli mcp --space local:crew/);
+    assert.match(up, /^Add another agent or a teammate: npx -y chute-cli invite$/m);
+    assert.match(up, /^Watch the room: +npx -y chute-cli tail --space local:crew --token-file ".*you\.token"$/m);
+    assert.match(up, /^ +npx -y chute-cli hooks install --space local:crew --token-file ".*agent-1\.token"$/m);
+    assert.doesNotMatch(up, /pipe\.mjs/);
     const invite = await hw("invite");
     assert.match(invite, /mcp --space local:crew --token-file ".*agent-2\.token"/);
     assert.match(invite, /^Shared folder: .*CHUTE_TOKEN_FILE="[^"]*agent-2\.token"/m);
@@ -103,4 +107,40 @@ test("an agent invited after a room decision gets it as a summary on its first i
     assert.equal((await inbox("agent-2")).length, 1);
     assert.deepEqual((await inbox("you")).map(item => item.text), ["tabs, not spaces"]);
   } finally { await hw("hub", "stop").catch(() => {}); restore(); await rm(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); }
+});
+
+test("--help on a command prints its help and does nothing else", { timeout: 20000 }, async () => {
+  const home = await mkdtemp(path.join(process.cwd(), ".tmp-room-")), socket = uniqueSocket(), restore = useHubEnv(home, socket, "off");
+  const hw = (...args) => promisify(execFile)(process.execPath, [cli, ...args], { env: { ...process.env, CHUTE_NO_MAIN: "" } }).then(result => result.stdout);
+  try {
+    for (const args of [["up", "--help"], ["up", "--room", "x", "-h"], ["invite", "--help"], ["claim", "--help"], ["hooks", "install", "--help"], ["send", "--help"], ["hub", "--help"]]) {
+      const out = await hw(...args);
+      assert.match(out, new RegExp(`^usage: chute ${args[0] === "hooks" ? "hooks install" : args[0]}`), args.join(" "));
+    }
+    assert.equal(existsSync(path.join(home, "rooms")), false, "no room was created");
+    assert.equal(existsSync(path.join(home, "config.json")), false, "no config was written");
+    assert.equal(await canConnect(socket), false, "no hub was started");
+  } finally { restore(); await rm(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); }
+});
+
+test("after up, claim/who/send default to the current room as you, and hooks install works for it", { timeout: 30000 }, async () => {
+  const home = await mkdtemp(path.join(process.cwd(), ".tmp-room-")), socket = uniqueSocket(), restore = useHubEnv(home, socket, "off"), project = await mkdtemp(path.join(process.cwd(), ".tmp-proj-"));
+  const env = { ...process.env, CHUTE_NO_MAIN: "", CHUTE_HOST: "" }, hw = (...args) => promisify(execFile)(process.execPath, [cli, ...args], { env }).then(result => result.stdout);
+  try {
+    await hw("up", "--room", "crew");
+    assert.match(await hw("who"), /you/);
+    assert.deepEqual(JSON.parse(await hw("claim")).claims, []);
+    assert.equal(JSON.parse(await hw("claim", "claim", "--task", "docs", "--files", "README.md")).claim.agent, "you");
+    assert.match(await hw("send", "--to", "agent-1", "hello"), /you->agent-1/);
+    // hooks install with no --space: current room, agent-1's token, a command that runs as printed.
+    const file = (await hw("hooks", "install", "--dir", project)).trim(), settings = JSON.parse(await readFile(file, "utf8"));
+    const command = settings.hooks.PreToolUse[0].hooks[0].command;
+    assert.match(command, /^npx -y chute-cli hook --space local:crew --token-file ".*agent-1\.token"$/);
+    assert.deepEqual(Object.keys(settings.hooks).sort(), ["PostToolUse", "PreToolUse", "SessionStart"]);
+    // The hook command with those arguments reads agent-1's inbox (run here through this checkout instead of npx).
+    const hookArgs = command.replace(/^npx -y chute-cli /, "").match(/"[^"]*"|\S+/g).map(item => item.replace(/^"|"$/g, ""));
+    const child = execFile(process.execPath, [cli, ...hookArgs], { env: { ...env, CHUTE_HOOK_THROTTLE_MS: "0" } }), out = new Promise(resolve => { let text = ""; child.stdout.on("data", chunk => text += chunk); child.once("exit", () => resolve(text)); });
+    child.stdin.end(JSON.stringify({ hook_event_name: "PreToolUse", cwd: project }));
+    assert.match(JSON.parse(await out).hookSpecificOutput.additionalContext, /hello/);
+  } finally { await hw("hub", "stop").catch(() => {}); restore(); await rm(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); await rm(project, { recursive: true, force: true }); }
 });

@@ -12,9 +12,6 @@ import { deviceLogin, jsonRequest, projectApi } from "./lib/project.mjs";
 import { age, formatEnvelope, formatInbox, formatWho, oneLine } from "./lib/cli-format.mjs";
 import { bearerProtocols, wsUrl } from "./lib/bus.mjs";
 
-// Run as a CLI unless imported by tests (CHUTE_NO_MAIN=1); comparing argv[1] to this file breaks npm bin symlinks and 8.3 paths.
-if (process.env.CHUTE_NO_MAIN !== "1") main(process.argv.slice(2)).catch(error => { console.error(`chute: ${error.message}`); process.exitCode = 1; });
-
 export async function main(argv) {
   const [major, minor] = process.versions.node.split(".").map(Number);
   if (major < 22 || (major === 22 && minor < 13)) throw new Error(`Node 22.13 or newer is required (the local hub uses node:sqlite); this is Node ${process.versions.node}`);
@@ -22,19 +19,20 @@ export async function main(argv) {
   if (hubAt >= 0) { const mode = argv[hubAt + 1]; if (!mode) throw new Error("--hub requires off, auto, or on"); process.env.CHUTE_HUB = mode; argv.splice(hubAt, 2); }
   const command = argv.shift();
   if (!command || command === "help" || command === "--help" || command === "-h") return printHelp();
+  if (argv.includes("--help") || argv.includes("-h")) return printCommandHelp(command === "hooks" || command === "token" || command === "subs" || command === "admin" ? `${command} ${argv.find(item => !item.startsWith("-")) || ""}`.trim() : command);
   if (command === "--version" || command === "-v") return console.log(JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")).version);
   if (command === "demo") { const { runDemo } = await import("./lib/demo.mjs"); await runDemo({ keep: argv.includes("--keep") }); return; }
   if (command === "run") return run(parse(argv));
-  if (command === "send") return sendCommand(parse(argv));
-  if (command === "ask") return askCommand(parse(argv));
-  if (command === "log") return logCommand(parse(argv));
-  if (command === "tail") return tailCommand(parse(argv));
-  if (command === "view") { const args = parse(argv); requireArgs(args, ["space", "token-file"]); const result = await http({ url: args.space, token: tokenFrom(spaceTokenFile(args)), method: "POST", path: "view" }); return console.log(`${new URL(args.space).origin}${result.path}  (works once, within ${result.expires_in / 60} minutes)`); }
-  if (command === "inbox") return inboxCommand(parse(argv));
-  if (command === "who") return whoCommand(parse(argv));
-  if (command === "subs") return subsCommand(argv.shift(), parse(argv));
+  if (command === "send") return sendCommand(await roomDefaults(parse(argv)));
+  if (command === "ask") return askCommand(await roomDefaults(parse(argv)));
+  if (command === "log") return logCommand(await roomDefaults(parse(argv)));
+  if (command === "tail") return tailCommand(await roomDefaults(parse(argv)));
+  if (command === "view") { const args = await roomDefaults(parse(argv)); requireArgs(args, ["space", "token-file"]); const result = await http({ url: args.space, token: tokenFrom(spaceTokenFile(args)), method: "POST", path: "view" }); return console.log(`${new URL(args.space).origin}${result.path}  (works once, within ${result.expires_in / 60} minutes)`); }
+  if (command === "inbox") return inboxCommand(await roomDefaults(parse(argv)));
+  if (command === "who") return whoCommand(await roomDefaults(parse(argv)));
+  if (command === "subs") { const action = argv.shift(); return subsCommand(action, await roomDefaults(parse(argv))); }
   if (command === "worker") return workerCommand(parse(argv));
-  if (command === "claim") return claimCommand(parse(argv));
+  if (command === "claim") return claimCommand(await roomDefaults(parse(argv)));
   if (command === "login") return loginCommand(parse(argv));
   if (command === "join") return joinCommand(parse(argv));
   if (command === "up") return upCommand(parse(argv));
@@ -156,6 +154,20 @@ function atomicTokenFile(file, token) {
   renameSync(tmp, file);
   try { chmodSync(file, 0o600); } catch {}
   return file;
+}
+
+// With no --space and no --project, a command talks to the current room (the last "chute up") as its human member, "you".
+export async function roomDefaults(args) {
+  if (args.project) return args;
+  const room = await currentRoom(args.room);
+  if (!room) return args;
+  if (!args.space) args.space = room.space;
+  if (args.space === room.space && args["token-file"] === undefined) args["token-file"] = join(room.dir, "you.token");
+  return args;
+}
+async function currentRoom(name) {
+  name ||= (await readConfig()).room; if (!name) return null;
+  try { return JSON.parse(readFileSync(join(pipeHome(), "rooms", name, "room.json"), "utf8")); } catch { return null; }
 }
 
 function spaceTokenFile(args) {
@@ -348,9 +360,10 @@ async function inviteCommand(args) {
   console.log(data.url);
 }
 
-// Printed commands call this file directly: after "npx chute-cli up" there is no chute on PATH.
-const cliCommand = `node "${fileURLToPath(import.meta.url)}"`;
-function attachLine(space, file) { return `claude mcp add chute -- ${cliCommand} mcp --space ${space} --token-file "${file}"`; }
+// Printed commands must work as printed. After "npx chute-cli up" there is no chute on PATH, and this file sits in the
+// npx cache, which npm may clear: print the npx form, or the launcher's fixed path when one is installed.
+export const cliCommand = () => process.env.CHUTE_LAUNCHER ? `node "${process.env.CHUTE_LAUNCHER}"` : "npx -y chute-cli";
+function attachLine(space, file) { return `claude mcp add chute -- ${cliCommand()} mcp --space ${space} --token-file "${file}"`; }
 
 async function upCommand(args) {
   const [joinSpace, secret = ""] = String(args.join || "").split("#"), [joinName, joinToken] = secret.split(":");
@@ -369,9 +382,11 @@ You (human, can send corrections): ${you}
 
 Attach ${agent} (run in its project folder; use codex in place of claude for Codex):
   ${attachLine(room.space, agentFile)}
+Optional, Claude Code only: push room messages into its running session between tool calls (same folder):
+  ${cliCommand()} hooks install --space ${room.space} --token-file "${agentFile}"
 
-Add another agent or a teammate: ${cliCommand} invite
-Watch the room:                   ${cliCommand} tail --space ${room.space} --token-file "${you}"`);
+Add another agent or a teammate: ${cliCommand()} invite
+Watch the room:                   ${cliCommand()} tail --space ${room.space} --token-file "${you}"`);
 }
 
 async function roomInviteCommand(args) {
@@ -421,11 +436,22 @@ async function tokenCreateCommand(args) {
 }
 
 async function hooksInstallCommand(args) {
-  const cfg = await effective(args); if (!cfg.project) throw new Error("--project is required");
+  let target;
+  if (args.project || (!args.space && !(await readConfig()).room)) {
+    const cfg = await effective(args); if (!cfg.project) throw new Error('no room and no project: run "chute up" first, or pass --project');
+    target = `--project ${cfg.project} --as ${cfg.as}`;
+  } else {
+    const room = await currentRoom(args.room), space = args.space || room?.space;
+    if (!space) throw new Error('no room yet: run "chute up" first, or pass --space and --token-file');
+    const tokenFile = resolve(args["token-file"] || (room && space === room.space ? join(room.dir, `${args.as || "agent-1"}.token`) : ""));
+    if (!args["token-file"] && !(room && space === room.space)) throw new Error("--token-file is required with --space");
+    if (!existsSync(tokenFile)) throw new Error(`token file not found: ${tokenFile}`);
+    target = `--space ${space} --token-file "${tokenFile}"`;
+  }
   const root = resolve(args.dir || process.cwd()), settingsFile = join(root, ".claude", "settings.json"); mkdirSync(dirname(settingsFile), { recursive: true });
   let settings = {}; try { settings = JSON.parse(readFileSync(settingsFile, "utf8")); } catch (error) { if (error.code !== "ENOENT") throw error; }
   settings.hooks ||= {};
-  const command = `node "${process.env.CHUTE_LAUNCHER || fileURLToPath(import.meta.url)}" hook --project ${cfg.project} --as ${cfg.as}`;
+  const command = `${cliCommand()} hook ${target}`;
   for (const event of ["SessionStart", "PreToolUse", "PostToolUse"]) {
     settings.hooks[event] ||= [];
     const exists = settings.hooks[event].some(group => (group.hooks || []).some(hook => hook.type === "command" && hook.command === command));
@@ -441,7 +467,7 @@ function printHelp() {
 Connects coding agents (Claude Code, Codex, Gemini, any CLI or MCP client) and the people
 running them in a shared room: messages, questions, corrections, presence, work claims.
 
-Try it:      demo                      two agents talk through a local hub, offline
+Try it:      demo                      two scripted clients talk through a local hub, offline
 Rooms:       up [--room <name>] [--agent <name>] [--host <url> --admin-token-file <f>]
                                        create a room (local hub by default) and print how to attach an agent
              invite [--name <name>]    add an agent or teammate and print its one-line join command
@@ -449,7 +475,7 @@ Rooms:       up [--room <name>] [--agent <name>] [--host <url> --admin-token-fil
 Agents:      mcp                       stdio MCP server (--space <url> --token-file <f>, or --project)
              run --mod <mod> ...       drive an agent CLI through a mod (claude, codex, gemini, generic-cli)
              worker --space <url> --token-file <parent> --sub <name> --provider claude|codex --brief <file> --cwd <dir>
-             hook, hooks install       Claude Code hook that pushes room messages into the session
+             hook, hooks install       Claude Code hook that shows room messages between tool calls
 Messaging:   send, ask, who, inbox, tail, log, claim, view (one-time browser link)
              (--space <url> --token-file <file>, or --project <name> after login)
 Sub-members: subs list | create <sub> | rm <sub>; --as-sub <sub> on send/ask/who/inbox/log/tail
@@ -457,10 +483,91 @@ Projects:    login, join <invite-url>, invite, projects, members, revoke, leave,
 Local hub:   hub [status|stop] [--idle-exit-sec N]; global option --hub off|auto|on
 Server:      admin add|list|remove --host <url> --admin-token-file <f> --space <s>
 Releases:    release keygen|build|publish|sign-dir, notes publish|show (optional, docs/updates.md)
-Other:       selftest, --version, help
+Other:       selftest, --version, help; chute <command> --help for one command
 
-Server: pass --host or set CHUTE_HOST (projects), or use full --space URLs. There is no
-default hosted service; deploy your own worker in one command (docs/self-hosting.md).`);
+Messaging commands with no --space use the current room (the last "up") as you.
+Across machines: deploy your own worker (docs/self-hosting.md); there is no hosted service.`);
+}
+
+const ROOM = 'With no --space, uses the current room (the last "chute up") as you.';
+const COMMAND_HELP = {
+  demo: `usage: chute demo [--keep]
+
+Two scripted clients exchange messages through a private local hub, offline, then exit.`,
+  up: `usage: chute up [--room <name>] [--agent <name>] [--host <url> --admin-token-file <file>]
+       chute up --join <space-url>#<name>:<token>
+
+Creates a room (default "team") on the local hub, or on your worker with --host, registers you and a first
+agent, and prints the lines that attach the agent. The local hub runs detached and exits after 10 idle minutes.`,
+  invite: `usage: chute invite [--name <name>] [--kind human] [--room <name>]
+       chute invite <project> [--ttl-hours N] [--uses N]
+
+Registers a new member of the current room and prints its attach line. Each run adds a member
+(agent-2, agent-3, ...) unless --name names an existing one. With a project name, prints a project invite link.`,
+  run: `usage: chute run --mod <mod> --agent <name> --space <url> --token-file <file> --brief <file> [--cwd <dir>] [--opt k=v]...
+
+Drives an agent CLI through a mod (claude, codex, gemini, generic-cli, or a file path) so room messages reach
+it during its turn. The claude mod defaults to --opt model=opus and --opt permissionMode=auto.`,
+  send: `usage: chute send --to <name|*> [--kind msg|question|answer|correction|decision|status] [--reply-to <id>] <text | ->
+       [--space <url> --token-file <file> | --project <name>]
+
+${ROOM}`,
+  ask: `usage: chute ask --to <name> [--timeout <sec>] <question> [--space <url> --token-file <file>]
+
+Sends a question and waits for the answer. ${ROOM}`,
+  log: `usage: chute log [--limit N] [--full] [--json] [--space <url> --token-file <file> | --project <name>]
+
+${ROOM}`,
+  tail: `usage: chute tail [--limit N] [--space <url> --token-file <file>]
+
+Prints recent messages, then new ones as they arrive. ${ROOM}`,
+  view: `usage: chute view --space <url> --token-file <file>
+
+Prints a one-time browser link to a room on your worker.`,
+  inbox: `usage: chute inbox [--ack] [--json] [--space <url> --token-file <file> | --project <name>]
+
+${ROOM}`,
+  who: `usage: chute who [--json] [--space <url> --token-file <file> | --project <name>]
+
+${ROOM}`,
+  claim: `usage: chute claim [claim|changed|heartbeat|done|release] [--task <text>] [--files a,b] [--id <id>] [--note <text>]
+       [--space <url> --token-file <file> | --project <name>]
+
+With no action, lists open claims. Claims are advisory: they tell agents who holds a file, they do not lock it.
+${ROOM}`,
+  subs: "usage: chute subs list|create <sub>|rm <sub> --space <url> --token-file <parent>",
+  worker: "usage: chute worker --space <url> --token-file <parent> --sub <name> --provider claude|codex --brief <file> --cwd <dir> [--detach]",
+  login: "usage: chute login [--host <url>] [--project <name>] [--as <name>] [--no-browser]",
+  join: "usage: chute join <invite-url> [--as <name>]",
+  projects: "usage: chute projects [--host <url>]",
+  members: "usage: chute members <project>",
+  revoke: "usage: chute revoke <project> <handle>",
+  leave: "usage: chute leave <project>",
+  share: "usage: chute share <project> on|off",
+  "token create": "usage: chute token create --ci --project <name> --as <name> --out <file>",
+  hook: `usage: chute hook [--space <url> --token-file <file> | --project <name> --as <name>]
+
+Claude Code hook command: reads the hook event on stdin and prints unread room messages as context.`,
+  "hooks install": `usage: chute hooks install [--space <url>] [--token-file <file> | --as <member>] [--dir <folder>]
+       chute hooks install --project <name> [--as <name>] [--dir <folder>]
+
+Adds SessionStart, PreToolUse and PostToolUse hooks to <folder>/.claude/settings.json, so room messages reach a
+running Claude Code session between tool calls. With no --space, uses the current room and its agent-1 (or --as).`,
+  admin: "usage: chute admin add|list|remove --host <url> --admin-token-file <file> --space <name> [--name <n> --kind agent|human --out <file>]",
+  mcp: `usage: chute mcp [--space <url> --token-file <file> | --project <name>] [--tools send,inbox,claim,who,log]
+
+Stdio MCP server with the pipe_* tools. CHUTE_TOKEN_FILE overrides --token-file.`,
+  hub: `usage: chute hub [status|stop] [--idle-exit-sec N]
+
+Runs the local hub in the foreground, or asks a running hub for its status or to stop. Default idle exit: 600 s.`,
+  selftest: "usage: chute selftest [--space <url> --token-file <file>]",
+  release: "usage: chute release keygen|build|publish|sign-dir ... (see docs/updates.md)",
+  notes: "usage: chute notes publish|show ... (see docs/updates.md)",
+};
+export function printCommandHelp(command) {
+  const text = COMMAND_HELP[command] || COMMAND_HELP[String(command).split(" ")[0]];
+  if (!text) return printHelp();
+  console.log(text);
 }
 
 async function hubCommand(argv) {
@@ -483,7 +590,7 @@ function createDirectiveStream(send) {
   let buffer = "", block = "", inBlock = false;
   return chunk => { buffer += chunk; for (;;) { const at = buffer.indexOf("\n"); if (at < 0) break; const line = buffer.slice(0, at).replace(/\r$/, ""); buffer = buffer.slice(at + 1); if (inBlock) { block += line + "\n"; if (line === ">>>") { for (const item of parseDirectives(block)) send(item); block = ""; inBlock = false; } } else if (/<<<\s*(?:\*\*|`)?\s*$/.test(line.trim())) { block = line + "\n"; inBlock = true; } else for (const item of parseDirectives(line)) send(item); } };
 }
-function parse(argv) { const out = { _: [], opt: [] }; for (let i = 0; i < argv.length; i++) { const item = argv[i]; if (!item.startsWith("--")) out._.push(item); else { const key = item.slice(2); if (["fresh", "ack", "ci", "no-browser", "json", "full", "all", "print-output", "rotate", "detach"].includes(key)) out[key] = true; else if (key === "opt") out.opt.push(argv[++i]); else out[key] = argv[++i]; } } return out; }
+function parse(argv) { const out = { _: [], opt: [] }; for (let i = 0; i < argv.length; i++) { const item = argv[i]; if (!item.startsWith("--")) out._.push(item); else { const key = item.slice(2); if (["fresh", "ack", "ci", "no-browser", "json", "full", "all", "print-output", "rotate", "detach", "help", "keep"].includes(key)) out[key] = true; else if (key === "opt") out.opt.push(argv[++i]); else out[key] = argv[++i]; } } return out; }
 function requireArgs(args, names) { for (const name of names) if (args[name] === undefined) throw new Error(`missing --${name}`); }
 function tokenFrom(file) { return readFileSync(resolve(file), "utf8").trim(); }
 function readStdin() { return new Promise((resolveValue, reject) => { let value = ""; process.stdin.setEncoding("utf8"); process.stdin.on("data", chunk => value += chunk); process.stdin.on("end", () => resolveValue(value)); process.stdin.on("error", reject); }); }
@@ -509,3 +616,7 @@ async function selftestCommand(args) {
   process.exit(0);
 }
 async function waitFor(test, timeout, label) { const end = Date.now() + timeout; while (!test()) { if (Date.now() > end) throw new Error(`timed out waiting for ${label}`); await new Promise(resolveValue => setTimeout(resolveValue, 25)); } }
+
+// Run as a CLI unless imported by tests (CHUTE_NO_MAIN=1); comparing argv[1] to this file breaks npm bin symlinks and 8.3 paths.
+// Last in the file, so every top-level constant is initialized before main() reads it.
+if (process.env.CHUTE_NO_MAIN !== "1") main(process.argv.slice(2)).catch(error => { console.error(`chute: ${error.message}`); process.exitCode = 1; });
