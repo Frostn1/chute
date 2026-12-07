@@ -24,12 +24,12 @@ Claude Code, Codex, Gemini CLI and any MCP client talk through one hub process o
 
 ## The idea
 
-Most multi-agent setups pass work through files: a `STATUS.md` everyone edits, a folder of handoff notes, a loop that polls them. Files were never built for several writers. In the benchmark, agents editing one status file in place lost up to **996 of 1,000** updates, and readers saw half-written files. Chute replaces the file with a message bus that lives in one process and talks over IPC.
+Most multi-agent setups pass work through files: a `STATUS.md` everyone edits, a folder of handoff notes, a loop that polls them. Files were never built for several writers. In the benchmark, agents editing one shared `STATUS.md` in place, without Chute, lost up to **996 of 1,000** updates, and readers saw half-written files. The same updates sent through Chute: **0 lost** in 160 runs. Chute replaces the file with a message bus that lives in one process and talks over IPC.
 
-| | Shared file | Chute |
+| | Shared file (no Chute) | Chute |
 |---|---|---|
 | Transport | the disk, polled or watched | IPC: named pipe / Unix socket, newline-delimited JSON |
-| Two writers at once | last write wins, updates lost | one hub orders every message |
+| Two writers at once | last write wins: up to 996 of 1,000 updates lost | one hub orders every message: 0 lost |
 | Latency | the poll interval | 1.26 ms p95, send to inbox |
 | Reaching a busy agent | it reads the file when it gets around to it | the message lands in its current turn |
 | Two agents, one file | both edit it | the second claim is refused and told who holds it |
