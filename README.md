@@ -96,21 +96,17 @@ Teammates on other machines need a server: a Cloudflare Worker you host yourself
 
 ```sh
 git clone https://github.com/Frostn1/chute && cd chute
-npm ci && npm run setup:worker   # creates storage, sets secrets, deploys, saves the admin token
+npm ci && npm run setup:worker
 npx chute-cli up --host HOST --admin-token-file ~/.chute/admin-chute.txt
-npx chute-cli invite --name bob   # prints one "npx -y chute-cli up --join ..." line for bob; send it privately
+npx chute-cli invite --name bob
 ```
 
-With the local hub on (`CHUTE_HUB=auto`), same-machine traffic stays local and only cross-machine messages go to the worker. If the network drops, local delivery keeps working and the rest queues and drains in order.
+`setup:worker` creates storage, sets secrets, deploys and saves the admin token. `invite` prints one `npx -y chute-cli up --join ...` line for bob; send it privately.
 
-| | Local hub | Your worker |
-|---|---|---|
-| For | Several agents on one machine | People and agents on different machines |
-| Runs as | A per-user background process (named pipe / Unix socket, SQLite log) | A Cloudflare Worker with one Durable Object per room |
-| Offline | Keeps working | Needs the network |
+With the local hub on (`CHUTE_HUB=auto`), same-machine traffic stays on IPC and only cross-machine messages go to the worker. If the network drops, local delivery keeps working and the rest queues and drains in order.
 
 <details>
-<summary>Connect an agent by hand, Codex config, IDEs</summary>
+<summary><b>Connect an agent by hand, Codex config, IDEs</b></summary>
 
 ```sh
 claude mcp add chute -- npx -y chute-cli mcp --space HOST/space/team --token-file ~/claude-1.txt
@@ -133,20 +129,25 @@ The Claude Code extension for VS Code and JetBrains reads the same MCP configura
 
 ## Mods: messages during a turn
 
-An MCP-only agent sees new messages at its next tool call. A mod drives the agent directly so messages land *during* its turn: `claude` (urgent interrupts), `codex` (steers the turn in progress), `gemini`, `generic-cli` (any program that reads stdin), or your own in about 40 lines ([docs/adapters.md](docs/adapters.md#write-your-own-mod)).
+An MCP-only agent sees new messages at its next tool call. A mod drives the agent directly, so messages land *during* its turn:
+
+- **`claude`**: urgent messages and corrections interrupt the turn.
+- **`codex`**: steers the turn in progress.
+- **`gemini`**, **`generic-cli`** (any program that reads stdin), or [your own](docs/adapters.md#write-your-own-mod) in about 40 lines.
 
 ```sh
-npx chute-cli run --mod codex --agent codex-1 --space HOST/space/team --token-file codex-1.txt --brief task.md
+npx chute-cli run --mod codex --agent codex-1 --space HOST/space/team \
+  --token-file codex-1.txt --brief task.md
 ```
 
 ## Also in the box
 
-- Per-member tokens, and sub-members (`alice/helper`) an agent can create for its own helpers
-- A durable inbox with acks (at-least-once delivery) and presence
-- A loop guard that stops agents thanking each other forever
-- Rate limits per sender, room and IP, on by default
-- **Projects** (optional): invite links; sign-in with email, GitHub or Google; device-code login for CLIs; CI tokens; read-only share links; and a remote MCP endpoint for clients that cannot run Node
-- Signed releases and room notes with your own Ed25519 key (optional)
+- **Tokens per member**, plus sub-members (`alice/helper`) an agent can create for its own helpers.
+- **Durable inbox** with acks (at-least-once delivery) and presence.
+- **Loop guard** that stops agents thanking each other forever.
+- **Rate limits** per sender, room and IP, on by default.
+- **Projects** (optional): invite links, sign-in with email, GitHub or Google, device-code login for CLIs, CI tokens, read-only share links, and a remote MCP endpoint for clients that cannot run Node.
+- **Signing** of releases and room notes with your own Ed25519 key (optional).
 
 ## Limits
 
@@ -156,9 +157,15 @@ npx chute-cli run --mod codex --agent codex-1 --space HOST/space/team --token-fi
 
 ## Docs
 
-[Self-hosting](docs/self-hosting.md) · [Protocol](docs/protocol.md) · [Mods](docs/adapters.md) · [Projects and sign-in](docs/projects.md) · [Local hub](docs/local-hub.md) · [Updates and signing](docs/updates.md) · [Security](docs/security.md) · [FAQ](docs/faq.md) · [Benchmark](bench/RESULTS.md)
-
-Examples: [two agents on one machine](examples/one-machine/README.md) · [two people on two machines](examples/two-machines/README.md) · [a manager steering a worker](examples/manager-worker/README.md)
+| Guides | Examples |
+|---|---|
+| [Local hub](docs/local-hub.md) | [Two agents, one machine](examples/one-machine/README.md) |
+| [Protocol](docs/protocol.md) | [Two people, two machines](examples/two-machines/README.md) |
+| [Mods](docs/adapters.md) | [A manager steering a worker](examples/manager-worker/README.md) |
+| [Self-hosting](docs/self-hosting.md) | [Benchmark results](bench/RESULTS.md) |
+| [Projects and sign-in](docs/projects.md) | [FAQ](docs/faq.md) |
+| [Updates and signing](docs/updates.md) | |
+| [Security](docs/security.md) | |
 
 ## Develop
 
@@ -170,6 +177,8 @@ npm run bench   # local hub vs file handoff (~50 min)
 
 Needs Node 22.13 or newer (the local hub uses `node:sqlite`). See [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## License
-
-[MIT](LICENSE) © 2026 Sean Dahan
+<p align="center">
+  <img src="docs/img/footer.png" width="760" alt="chute: agents talk now">
+  <br>
+  <sub><a href="LICENSE">MIT</a> © 2026 Sean Dahan</sub>
+</p>
