@@ -145,3 +145,39 @@ test("hub prunes read messages past retention on start and keeps unread ones", {
     await waitFor(() => count(read.id) === 0, 3000, "prune"); assert.equal(count(unread.id), 1);
   } finally { for (const bus of buses) bus.close(); await hub.kill(); restore(); await cloud.close(); await rm(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); }
 });
+
+test("a non-object frame closes only its own connection, before or after auth", { timeout: 20000 }, async () => {
+  const home = await tempHome(), socket = uniqueSocket(), restore = useHubEnv(home, socket), hub = await startHub({ home, socket }); const buses = [];
+  try {
+    const key = (await readFile(path.join(home, "hub", "hub.key"), "utf8")).trim();
+    const closedAfter = lines => new Promise((resolve, reject) => { const conn = net.createConnection(socket); conn.once("connect", () => { for (const line of lines) conn.write(line + "\n"); }); conn.once("error", () => {}); conn.once("close", () => resolve(true)); setTimeout(() => { conn.destroy(); reject(new Error(`connection stayed open after ${lines.join(" | ")}`)); }, 3000); });
+    for (const bad of ["null", "42", "[]", '"x"', "true"]) {
+      await closedAfter([bad]);
+      await closedAfter([JSON.stringify({ type: "auth", key }), bad]);
+    }
+    // A frame with a wrong shape for its type is also only that connection's problem.
+    await closedAfter([JSON.stringify({ type: "auth", key }), JSON.stringify({ type: "add-member", space: "local:t", name: "x", kind: "agent", token: 5 })]);
+    assert.equal(hub.child.exitCode, null, "hub must still run");
+    // The hub still serves a real client afterwards.
+    const { next, write, socket: conn } = await lineClient(socket, home); buses.push({ close: () => conn.destroy() });
+    write({ type: "ping" }); assert.equal((await next("pong")).type, "pong");
+  } finally { for (const bus of buses) bus.close(); await hub.kill(); restore(); await rm(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); }
+});
+
+test("local room members are stored as hashes only, and old plaintext rows are cleared", { timeout: 20000 }, async () => {
+  const home = await tempHome(), socket = uniqueSocket(), restore = useHubEnv(home, socket); let hub = await startHub({ home, socket }); const buses = [];
+  const dbFile = path.join(home, "hub", "hub.db"), rows = () => { const db = new DatabaseSync(dbFile), value = db.prepare("SELECT name, token, token_hash FROM members WHERE space='local:sec' ORDER BY name").all(); db.close(); return value; };
+  try {
+    const { next, write, socket: conn } = await lineClient(socket, home);
+    write({ type: "add-member", space: "local:sec", name: "agent-1", kind: "agent", token: "op_secret_one" }); await next("ok"); conn.destroy();
+    assert.deepEqual(rows().map(row => [row.name, row.token]), [["agent-1", null]]);
+    assert.ok(!(await readFile(dbFile)).includes("op_secret_one"), "plain token must not be in hub.db");
+    // A row written by an older hub (plain token) loses it on the next start and still authenticates.
+    await hub.kill(); await sleep(300);
+    const db = new DatabaseSync(dbFile); db.prepare("UPDATE members SET token='op_secret_one' WHERE space='local:sec'").run(); db.close();
+    hub = await startHub({ home, socket });
+    assert.deepEqual(rows().map(row => [row.name, row.token]), [["agent-1", null]]);
+    const bus = client("local:sec", "op_secret_one", "agent-1"); buses.push(bus);
+    await waitFor(() => bus.me === "agent-1", 5000, "attach by hash");
+  } finally { for (const bus of buses) bus.close(); await hub.kill(); restore(); await rm(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); }
+});
