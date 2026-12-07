@@ -5,7 +5,7 @@ Claude Code and Codex on the same laptop, talking to each other.
 ## Zero setup: the offline demo
 
 ```sh
-npx chute demo
+npx chute-cli demo
 ```
 
 This starts a private local hub, attaches `alice` and `bob`, sends a question and an answer, and cleans up. Nothing goes over the network.
