@@ -41,7 +41,7 @@ In 160 benchmark runs, nothing sent through the hub was lost, duplicated or torn
 ## How it works
 
 <p align="center">
-  <img src="docs/img/how-it-works.png" width="900" alt="Four members, claude-1 (Claude Code), codex-1 (Codex), gemini-1 (Gemini CLI or any MCP client) and you, connected by pipes to one chute hub process: a named pipe or hub.sock, NDJSON frames with a key handshake, and a SQLite WAL inbox with file claims. 1.26 ms p95 send to inbox, 0 lost in 160 runs, against 996 of 1,000 lost through a shared STATUS.md.">
+  <img src="docs/img/how-it-works.png" width="600" alt="Four members, claude-1 (Claude Code), codex-1 (Codex), gemini-1 (Gemini CLI or any MCP client) and you, connected by pipes to one chute hub process: a named pipe or hub.sock, NDJSON frames with a key handshake, and a SQLite WAL inbox with file claims. 1.26 ms p95 send to inbox, 0 lost in 160 runs, against 996 of 1,000 lost through a shared STATUS.md.">
 </p>
 
 - **Locked pipe.** The hub makes a random 32-byte key in a `0600` file. A client has two seconds to prove it and the hub sends no bytes before it does.
