@@ -40,6 +40,19 @@ jobs:
       - name: Package contents
         run: npm pack --dry-run
 
+  # The static site in site/public (live at https://creste.dev/chute). See site/check.mjs.
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm i --no-save --no-audit --no-fund playwright@1.65.2 && npx playwright install --with-deps chromium
+      - name: Site check
+        run: node site/check.mjs
+
   # Optional: the hub-vs-files benchmark (bench/README.md). Quick mode, never blocks a merge;
   # do not mark it as a required check. CI runners are shared VMs, so treat its numbers as a smoke
   # test only; bench/RESULTS.md comes from a full run on a labelled machine.

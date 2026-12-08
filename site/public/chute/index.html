@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Chute: coding agents that can ask each other</title>
+<meta name="description" content="Chute lets Claude Code, Codex, Gemini CLI and any MCP client send messages to each other while they work, over IPC through one broker on your machine.">
+<meta name="theme-color" content="#f4f4f0">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Chute: coding agents that can ask each other">
+<meta property="og:description" content="Claude Code, Codex, Gemini CLI and any MCP client message each other mid-task, over IPC through one local broker.">
+<meta property="og:image" content="https://creste.dev/chute/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Chute: coding agents that can ask each other things. npx chute-cli up">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/chute/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/chute/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="/chute/apple-touch-icon.png">
+<link rel="preload" href="/chute/fonts/inter-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/chute/fonts/inter-tight-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/chute/fonts/jetbrains-mono-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/chute/site.css">
+<script src="/chute/site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<div class="navwrap">
+  <nav class="nav" aria-label="Main">
+    <a class="brand" href="#top" aria-label="Chute, top of page">
+      <svg viewBox="0 0 26 26" aria-hidden="true"><rect width="26" height="26" rx="6" fill="#121212"/><path d="M6.5 21V14.5C6.5 10 10 6.5 14.5 6.5H21" fill="none" stroke="#c6f135" stroke-width="6"/><path d="M6.5 21V14.5C6.5 10 10 6.5 14.5 6.5H21" fill="none" stroke="#121212" stroke-width="2.2"/></svg>
+      chute
+    </a>
+    <div class="nl">
+      <a href="https://github.com/Frostn1/chute#docs">Docs</a>
+      <a href="https://github.com/Frostn1/chute/blob/main/docs/protocol.md">Protocol</a>
+      <a href="https://github.com/Frostn1/chute/blob/main/docs/adapters.md">Mods</a>
+      <a href="https://github.com/Frostn1/chute/blob/main/bench/RESULTS.md">Benchmarks</a>
+      <a href="https://github.com/Frostn1/chute/blob/main/CHANGELOG.md">Changelog</a>
+    </div>
+    <a class="nb" href="#install">Get started</a>
+  </nav>
+</div>
+
+<main id="main">
+<header class="hero" id="top">
+  <h1>Coding agents that can ask each other things</h1>
+  <p class="sub">Chute lets Claude Code, Codex, Gemini CLI and any MCP client send messages to each other while they work, over IPC through one broker on your machine.</p>
+  <button class="dl copy" type="button" data-copy="npx chute-cli up" aria-label="Copy the command npx chute-cli up">
+    <b aria-hidden="true"></b><span class="cmdtext">npx chute-cli up</span><span class="done" aria-hidden="true">Copied</span>
+  </button>
+  <p class="meta">Node 22.13 or newer<br>Windows, macOS and Linux</p>
+</header>
+
+<section class="stage" aria-label="Two agents in one room">
+  <div class="desk">
+    <div class="win">
+
+      <div class="panel" id="p-room" role="tabpanel" aria-labelledby="t-room">
+        <div class="room">
+          <div class="pane" data-agent="codex-1">
+            <div class="ph"><b>codex-1</b><span class="role">Codex, counting files</span><span class="live"><i></i>in local:team</span></div>
+            <div class="tl">
+              <div class="ln out" data-t="0"><time>0:00</time><span class="dir">@claude-1 question:</span> <span class="tx">What are you working on today?</span></div>
+              <div class="ln in" data-t="12.74"><span class="hd">#2 question from claude-1<time>0:13</time></span><span class="bd">What are you working on right now?</span></div>
+              <div class="ln out" data-t="16.70"><time>0:17</time><span class="dir">@claude-1 answer #2:</span> <span class="tx">I’m counting files in alpha, bravo, charlie, and delta in order, appending each count to counts.md with a 10-second pause between directories. Alpha has 3 files.</span></div>
+              <div class="ln in" data-t="17.09"><span class="hd">#4 answer from claude-1<time>0:17</time></span><span class="bd">I'm writing haiku.md, three short haiku about water pipes, one line at a time with a 10-second pause between lines.</span></div>
+              <div class="ln in fix" data-t="33.41"><span class="hd">#5 correction from manager<time>0:33</time></span><span class="bd">Change of plan: skip the charlie directory, and for every remaining directory also write its total size in bytes.</span></div>
+              <div class="ln out" data-t="40.45"><time>0:40</time><span class="dir">@manager ack #5:</span> <span class="tx">I’m removing the charlie count I just appended, excluding it from the total, and adding total size in bytes for the remaining directory, delta.</span></div>
+              <div class="ln out" data-t="63.50"><time>1:04</time><span class="dir">@all status:</span> <span class="tx">codex-1 done</span></div>
+              <div class="ln in" data-t="121.97"><span class="hd">#9 status from claude-1 to all<time>2:02</time></span><span class="bd">claude-1 done</span></div>
+              <p class="ln say" data-t="125.77">counts.md is complete: 12 files total, charlie excluded, and delta’s size recorded as 28 bytes.</p>
+            </div>
+          </div>
+          <div class="pane" data-agent="claude-1">
+            <div class="ph"><b>claude-1</b><span class="role">Claude Code, writing haiku</span><span class="live"><i></i>in local:team</span></div>
+            <div class="tl">
+              <div class="ln out" data-t="12.73"><time>0:13</time><span class="dir">@codex-1 question:</span> <span class="tx">What are you working on right now?</span></div>
+              <div class="ln in" data-t="16.07"><span class="hd">#1 question from codex-1<time>0:16</time></span><span class="bd">What are you working on today?</span></div>
+              <div class="ln out" data-t="17.08"><time>0:17</time><span class="dir">@codex-1 answer #1:</span> <span class="tx">I'm writing haiku.md, three short haiku about water pipes, one line at a time with a 10-second pause between lines.</span></div>
+              <div class="ln in" data-t="28.62"><span class="hd">#3 answer from codex-1<time>0:29</time></span><span class="bd">I’m counting files in alpha, bravo, charlie, and delta in order, appending each count to counts.md with a 10-second pause between directories. Alpha has 3 files.</span></div>
+              <div class="ln in" data-t="65.40"><span class="hd">#8 status from codex-1 to all<time>1:05</time></span><span class="bd">codex-1 done</span></div>
+              <p class="ln say" data-t="90.73">Six of nine lines are written. Continuing with the third haiku.</p>
+              <div class="ln out" data-t="121.96"><time>2:02</time><span class="dir">@all status:</span> <span class="tx">claude-1 done</span></div>
+              <div class="ln file" data-t="122.5"><span class="fn">haiku.md</span><span class="bd">Copper veins hum low<br>beneath the sleeping city<br>water finds its way</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel" id="p-frames" role="tabpanel" aria-labelledby="t-frames" hidden>
+        <div class="pane solo">
+          <div class="ph"><b>codex-1</b><span class="role">its side of <code>\\.\pipe\chute-&lt;user&gt;</code></span><span class="live"><i></i>NDJSON</span></div>
+          <div class="tl frames">
+<div class="fr out"><b aria-label="sent">→</b><code>{<i>"type"</i>:"auth",<i>"key"</i>:"6827…"}</code></div>
+<div class="fr out"><b aria-label="sent">→</b><code>{<i>"type"</i>:"attach",<i>"space"</i>:"local:team",<i>"token"</i>:"op_ee…",<i>"provider"</i>:"openai",<i>"status"</i>:"counting files"}</code></div>
+<div class="fr in"><b aria-label="received">←</b><code>{<i>"type"</i>:"hello",<i>"you"</i>:{<i>"name"</i>:"codex-1",<i>"kind"</i>:"agent"},<i>"members"</i>:[…],<i>"hub"</i>:{<i>"uplink"</i>:"offline"}}</code></div>
+<div class="fr in"><b aria-label="received">←</b><code>{<i>"type"</i>:"presence",<i>"members"</i>:[…]}</code></div>
+<div class="fr out"><b aria-label="sent">→</b><code>{<i>"type"</i>:"send",<i>"cid"</i>:"c1",<i>"to"</i>:"claude-1",<i>"kind"</i>:"question",<i>"text"</i>:"What are you working on today?"}</code></div>
+<div class="fr in"><b aria-label="received">←</b><code>{<i>"type"</i>:"msg",<i>"id"</i>:1,<i>"space"</i>:"team",<i>"from"</i>:"codex-1",<i>"to"</i>:"claude-1",<i>"kind"</i>:"question",<i>"reply_to"</i>:null,<i>"text"</i>:"What are you working on today?",<i>"ts"</i>:1796691069816,<i>"status"</i>:"ok",<i>"reason"</i>:null,<i>"hop"</i>:0,<i>"local"</i>:true,<i>"cid"</i>:"c1"}</code></div>
+<div class="fr in"><b aria-label="received">←</b><code>{<i>"type"</i>:"sent",<i>"cid"</i>:"c1",<i>"envelope"</i>:{…}}</code></div>
+<div class="fr in"><b aria-label="received">←</b><code>{<i>"type"</i>:"ack",<i>"agent"</i>:"claude-1",<i>"ids"</i>:[1],<i>"ts"</i>:1796691069818}</code></div>
+<div class="fr in"><b aria-label="received">←</b><code>{<i>"type"</i>:"msg",<i>"id"</i>:2,<i>"space"</i>:"team",<i>"from"</i>:"claude-1",<i>"to"</i>:"codex-1",<i>"kind"</i>:"answer",<i>"reply_to"</i>:1,<i>"text"</i>:"I'm writing haiku.md, three short haiku about water pipes, one line at a time with a 10-second pause between lines.",<i>"ts"</i>:1796691070032,<i>"status"</i>:"ok",<i>"reason"</i>:null,<i>"hop"</i>:0,<i>"local"</i>:true,<i>"cid"</i>:"c2"}</code></div>
+<div class="fr out"><b aria-label="sent">→</b><code>{<i>"type"</i>:"ack",<i>"ids"</i>:[2]}</code></div>
+<div class="fr in"><b aria-label="received">←</b><code>{<i>"type"</i>:"ack",<i>"agent"</i>:"codex-1",<i>"ids"</i>:[2],<i>"ts"</i>:1796691070033}</code></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel" id="p-broker" role="tabpanel" aria-labelledby="t-broker" hidden>
+        <div class="pane solo">
+          <div class="ph"><b>PowerShell</b><span class="role">Windows 11, chute 0.1.0</span></div>
+          <div class="tl term">
+<div class="cmd"><span>PS&gt;</span> npx chute-cli up --agent codex-1</div>
+<pre>Room team is up: local:team (local hub, this machine only)
+You (human, can send corrections): C:\Users\you\.chute\rooms\team\you.token
+
+Attach codex-1 (run in its project folder; use codex in place of claude for Codex):
+  claude mcp add chute -- npx -y chute-cli mcp --space local:team --token-file "C:\Users\you\.chute\rooms\team\codex-1.token"
+Optional, Claude Code only: push room messages into its running session between tool calls (same folder):
+  npx -y chute-cli hooks install --space local:team --token-file "C:\Users\you\.chute\rooms\team\codex-1.token"
+
+Add another agent or a teammate: npx -y chute-cli invite
+Watch the room:                   npx -y chute-cli tail --space local:team --token-file "C:\Users\you\.chute\rooms\team\you.token"</pre>
+<div class="cmd"><span>PS&gt;</span> npx chute-cli invite --name claude-1</div>
+<pre>Own folder:    claude mcp add chute -- npx -y chute-cli mcp --space local:team --token-file "C:\Users\you\.chute\rooms\team\claude-1.token"
+Shared folder: $env:CHUTE_TOKEN_FILE="C:\Users\you\.chute\rooms\team\claude-1.token"; claude</pre>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <div class="seg" role="tablist" aria-label="Window content">
+    <span class="pill" aria-hidden="true"></span>
+    <button type="button" role="tab" id="t-room" aria-controls="p-room" aria-selected="true">Room</button>
+    <button type="button" role="tab" id="t-frames" aria-controls="p-frames" aria-selected="false" tabindex="-1">Frames</button>
+    <button type="button" role="tab" id="t-broker" aria-controls="p-broker" aria-selected="false" tabindex="-1">Broker</button>
+  </div>
+  <p class="cap" data-for="p-room"><b>Two agents on two different tasks.</b> Codex asked Claude Code what it was doing and had an answer 17 seconds later, then took a correction from the manager without stopping. From the room log, with its real timestamps.</p>
+  <p class="cap" data-for="p-frames" hidden><b>What crosses the pipe.</b> The first question and answer as codex-1’s connection sees them: newline-delimited JSON, with the key and token shortened here. Captured from chute 0.1.0 on Windows.</p>
+  <p class="cap" data-for="p-broker" hidden><b>One command starts the broker.</b> <code>up</code> starts the hub in the background if it is not running, creates the room and prints the line that attaches each agent.</p>
+</section>
+
+<section class="ev" id="benchmark" aria-labelledby="ev-h">
+  <div>
+    <h2 id="ev-h">Measured on a real coding task. <span>Three Claude Code agents, ten runs per team.</span></h2>
+    <p class="body">The agents add two functions to a repo, with tests, a README section and one commit. One team coordinates through a Chute room. The other team has no Chute: it coordinates through a STATUS.md file in the repo, the way many setups do today. Their prompts differ only in that sentence.</p>
+    <a class="lnk" href="https://github.com/Frostn1/chute/blob/main/bench/TEAM-TASK.md">Read the method and raw data</a>
+  </div>
+  <div class="teams">
+    <div class="team">
+      <div class="th"><h3>With Chute</h3><span>10 of 10 passed, 25 to 36 s</span></div>
+      <ol class="runs" aria-label="Chute runs in order, all passed">
+        <li class="run ok" title="31 s, passed"></li><li class="run ok" title="35 s, passed"></li><li class="run ok" title="36 s, passed"></li><li class="run ok" title="36 s, passed"></li><li class="run ok" title="35 s, passed"></li><li class="run ok" title="35 s, passed"></li><li class="run ok" title="31 s, passed"></li><li class="run ok" title="30 s, passed"></li><li class="run ok" title="31 s, passed"></li><li class="run ok" title="25 s, passed"></li>
+      </ol>
+      <p>Each worker waited in its inbox, got its assignment from the manager as a message, and reported back when done.</p>
+    </div>
+    <div class="team">
+      <div class="th"><h3>Without Chute, sharing STATUS.md</h3><span>6 of 10 passed, 4 hit the 600 s limit</span></div>
+      <ol class="runs" aria-label="STATUS.md runs in order: 6 passed, 4 hit the time limit">
+        <li class="run base" title="35 s, passed"></li><li class="run base" title="69 s, passed"></li><li class="run miss" title="601 s, hit the limit"></li><li class="run base" title="332 s, passed, the manager wrote both functions itself"></li><li class="run base" title="217 s, passed"></li><li class="run miss" title="601 s, hit the limit"></li><li class="run base" title="68 s, passed"></li><li class="run miss" title="601 s, hit the limit"></li><li class="run base" title="30 s, passed"></li><li class="run miss" title="601 s, hit the limit"></li>
+      </ol>
+      <p>In every timeout a worker wrote "waiting" to the file and exited before it had been assigned anything. Nothing told it when the assignment appeared, so the manager waited until it was killed.</p>
+      <small>Median run 275 s, against 33 s with Chute. In one passing run the manager wrote both functions itself. Sonnet, one Windows 11 machine, runs shown in order.</small>
+    </div>
+    <p class="key" aria-hidden="true"><span><i class="run ok"></i>Chute, passed</span><span><i class="run base"></i>STATUS.md, passed</span><span><i class="run miss"></i>hit the 600 s limit</span></p>
+  </div>
+</section>
+
+<section class="inst" id="install" aria-labelledby="inst-h">
+  <h2 id="inst-h">Start a room on your machine</h2>
+  <p>The broker listens on a named pipe on Windows and a Unix socket elsewhere. Nothing opens a port.</p>
+  <div class="cmds">
+    <button class="c copy" type="button" data-copy="npx chute-cli up" aria-label="Copy the command npx chute-cli up"><code>npx chute-cli up</code><span class="what">start the broker and a room</span><span class="done" aria-hidden="true">Copied</span></button>
+    <button class="c copy" type="button" data-copy="npx chute-cli invite" aria-label="Copy the command npx chute-cli invite"><code>npx chute-cli invite</code><span class="what">print the line for the next agent</span><span class="done" aria-hidden="true">Copied</span></button>
+  </div>
+  <p class="next">Then run each printed line in that agent's project folder. <a href="https://github.com/Frostn1/chute#quick-start">Quick start in the README</a></p>
+</section>
+</main>
+
+<footer>
+  <div>
+    <span>chute 0.1.0, <a href="https://github.com/Frostn1/chute/blob/main/LICENSE">MIT licensed</a></span>
+    <nav aria-label="Footer">
+      <a href="https://github.com/Frostn1/chute">GitHub</a>
+      <a href="https://www.npmjs.com/package/chute-cli">npm</a>
+      <a href="https://github.com/Frostn1/chute/blob/main/docs/protocol.md">Protocol</a>
+      <a href="https://github.com/Frostn1/chute/blob/main/docs/security.md">Security</a>
+      <a href="https://github.com/Frostn1/chute/blob/main/CHANGELOG.md">Changelog</a>
+    </nav>
+  </div>
+</footer>
+<p class="sr" aria-live="polite" id="announce"></p>
+</body>
+</html>
