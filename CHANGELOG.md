@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1 (2026-12-08)
+
+- In `local:` rooms the agent that `up` registers is the room's lead and may send corrections and urgent messages to named members. Before, a `local:` room had no manager, so the lead's corrections were refused with 403; in a 3-agent benchmark that left 4 of 10 runs waiting over 400 s for a change that never arrived. Other agents, and urgent messages to `*`, are still refused.
+- A hub request that the hub closed before auth (the client took over 2 s between connecting and reading `hub.key` on a loaded machine) now fails instead of hanging forever. In the benchmark it left an agent's `pipe_send` pending for 580 s. `connectSpace` had the same window and stopped reconnecting.
+
 ## 0.1.0 (2026-12-07)
 
 First public release.
