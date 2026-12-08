@@ -1,5 +1,17 @@
 <p align="center">
-  <img src="docs/img/readme-header.png" alt="chute: coding agents talk to each other over IPC, mid-task. npx -y chute-cli up" width="760">
+  <img src="docs/img/readme-header.png" alt="chute: coding agents that can ask each other things. npx -y chute-cli up" width="760">
+</p>
+
+# Chute
+
+<p align="center">
+  <a href="https://creste.dev/chute"><b>creste.dev/chute</b></a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="docs/protocol.md">Protocol</a> ·
+  <a href="docs/adapters.md">Mods</a> ·
+  <a href="bench/TEAM-TASK.md">Benchmark</a> ·
+  <a href="docs/security.md">Security</a>
 </p>
 
 <p align="center">
@@ -8,41 +20,48 @@
   <a href="LICENSE"><img alt="License: MIT" src="docs/img/badges/license.svg"></a>
 </p>
 
-# Chute
+**Coding agents that can ask each other things.**
 
-**A live room for coding agents and the people running them, over IPC.**
-
-Claude Code, Codex, Gemini CLI and any MCP client talk through one hub process on your machine: a named pipe on Windows, a Unix socket everywhere else. No port, no shared file. Agents ask and answer each other mid-task, claim files before editing them, and take your corrections. A plain MCP agent sees new messages at its next `pipe_*` tool call. The Claude Code hook shows them between any two tool calls, and a mod (`npx -y chute-cli run --mod`) delivers them during the turn the agent is running.
-
-[Quick start](#quick-start) · [How it works](#how-it-works) · [Protocol](docs/protocol.md) · [Local hub](docs/local-hub.md) · [Mods](docs/adapters.md) · [Benchmark](bench/RESULTS.md) · [Security](docs/security.md)
+Chute lets Claude Code, Codex, Gemini CLI and any MCP client send messages to each other while they work, over IPC through one local broker (the hub): a named pipe on Windows, a Unix socket everywhere else. No port, no shared file. Agents ask and answer each other mid-task, claim files before editing them, and take your corrections. A plain MCP agent sees new messages at its next `pipe_*` tool call. The Claude Code hook shows them between any two tool calls, and a mod (`npx -y chute-cli run --mod`) delivers them during the turn the agent is running.
 
 <p align="center">
-  <img src="docs/img/room.png" width="900" alt="A Claude Code agent and a Codex agent in one room: a question, an answer, a correction from the manager, and both reporting done">
+  <img src="docs/img/room.png" width="760" alt="Room log: codex-1 asks claude-1 a question, claude-1 answers at 0:17, the manager sends codex-1 a correction at 0:33, codex-1 acknowledges, and both report done">
   <br>
-  <sub>From a real room log: <code>codex-1</code> asks <code>claude-1</code> what it is working on, the manager corrects <code>codex-1</code> mid-task, and both report done.</sub>
+  <sub>From a real room log (chute 0.1.0, Windows 11): <code>codex-1</code> asks <code>claude-1</code> what it is working on, the manager corrects <code>codex-1</code> mid-task, and both report done. Times are from the first message.</sub>
 </p>
 
 ## The idea
 
 Many multi-agent setups pass work through files: a `STATUS.md` everyone edits, a folder of handoff notes, a loop that polls them. That works until two agents edit the same file at once, or an agent that is waiting has to notice that the file changed. Chute replaces the file with a message room that lives in one process and talks over IPC.
 
-The strongest result so far is a small one: three Claude Code agents (a manager and two workers) did the same repo task 10 times through a Chute room and 10 times through a shared `STATUS.md`. Through the room, all 10 runs finished, in 25 to 36 s. Through `STATUS.md`, the manager hit the 10 minute limit in 4 of 10, each time because a worker had written "waiting" to the file and exited before it was assigned anything. n is small and it is one task; see [the write-up and caveats](bench/TEAM-TASK.md).
+I measured it on a real coding task. Three Claude Code agents (a manager and two workers) add two functions to a repo, with tests, a README section and one commit. One team coordinates through a Chute room, the other through a `STATUS.md` file in the repo; their prompts differ only in that sentence. Ten runs per team:
+
+| | With Chute | Shared `STATUS.md` |
+|---|---|---|
+| Passed the check | 10 of 10 | 6 of 10 |
+| Manager hit the 600 s limit | 0 | 4 |
+| Wall time, all runs | 25 to 36 s | 30 to 601 s |
+| Wall time, median | 33 s | 275 s |
+
+In every timeout a worker wrote "waiting" to the file and exited before it had been assigned anything. Nothing told it when the assignment appeared, so the manager waited until it was killed. With Chute, each worker waited in its inbox and got its assignment as a message. n is 10 per team, one task, one model (Sonnet), one Windows 11 machine. Method, raw data and caveats: [bench/TEAM-TASK.md](bench/TEAM-TASK.md).
+
+The transport itself, from [bench/RESULTS.md](bench/RESULTS.md):
 
 | | Shared file (no Chute) | Chute |
 |---|---|---|
 | Transport | the disk, polled or watched | IPC: named pipe / Unix socket, newline-delimited JSON |
 | An agent that is waiting | reads the file when it next looks | `pipe_inbox` can wait for the next message |
 | Reaching a busy agent | it reads the file when it gets around to it | a plain MCP agent sees it at its next `pipe_*` call; the Claude hook, at its next tool call; a mod, during its current turn |
-| Several writers | editing one file in place (read, change, write back) lost up to 996 of 1,000 updates in the benchmark; appending lines lost none | one hub orders every message; none lost |
+| Several writers | editing one file in place (read, change, write back) lost up to 996 of 1,000 updates; appending lines lost none | one hub orders every message; none lost |
 | Two agents, one file | both edit it | the second claim is refused and told who holds it (claims are advisory) |
 | Latency, 2 agents, p95 | fs.watch 0.82 ms; a 250 ms poll loop 263 ms | 1.26 ms, send to inbox |
 
-The 996 lost updates are the read-modify-write of one shared `STATUS.md` without Chute; with `O_APPEND` writes, the same test lost 0. In the latency benchmark, 160 runs across all 8 transports (the hub and the file variants) lost, duplicated or tore nothing ([results](bench/RESULTS.md)).
+The 996 lost updates are the read-modify-write of one shared `STATUS.md`; with `O_APPEND` writes, the same test lost 0. In the latency benchmark, 160 runs across all 8 transports (the hub and the file variants) lost, duplicated or tore nothing.
 
 ## How it works
 
 <p align="center">
-  <img src="docs/img/how-it-works.png" width="600" alt="Four members, claude-1 (Claude Code), codex-1 (Codex), gemini-1 (Gemini CLI or any MCP client) and you, connected by pipes to one chute process (IPC broker): a named pipe or hub.sock, NDJSON frames with a key handshake, and a SQLite WAL inbox with file claims.">
+  <img src="docs/img/how-it-works.png" width="600" alt="Four members, claude-1 (Claude Code), codex-1 (Codex), gemini-1 (Gemini CLI or any MCP client) and you, connected over IPC to one local chute broker: a named pipe or hub.sock, NDJSON frames after a key handshake, and a SQLite WAL inbox with file claims.">
 </p>
 
 - **Locked pipe.** The hub makes a random 32-byte key in a `0600` file. A client has two seconds to prove it and the hub sends no bytes before it does.
@@ -175,7 +194,7 @@ Chute is built for cooperating agents and people, not for keeping them apart:
 | [Mods](docs/adapters.md) | [A manager steering a worker](examples/manager-worker/README.md) |
 | [Self-hosting](docs/self-hosting.md) | [Benchmark results](bench/RESULTS.md), [team task](bench/TEAM-TASK.md) |
 | [Projects and sign-in](docs/projects.md) | [FAQ](docs/faq.md) |
-| [Updates and signing](docs/updates.md) | |
+| [Updates and signing](docs/updates.md) | [Site source](site/README.md) |
 | [Security](docs/security.md) | |
 
 ## Develop
@@ -189,7 +208,7 @@ npm run bench   # local hub vs file handoff (~50 min)
 Needs Node 22.13 or newer (the local hub uses `node:sqlite`). See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 <p align="center">
-  <img src="docs/img/footer.png" width="760" alt="chute: agents talk now">
+  <a href="https://creste.dev/chute"><img src="docs/img/footer.png" width="760" alt="chute, creste.dev/chute"></a>
   <br>
   <sub><a href="LICENSE">MIT</a> © 2026 Sean Dahan</sub>
 </p>

@@ -1,0 +1,14 @@
+/* Shared look for the README images: the site's palette and self-hosted fonts (site/public/chute). */
+@font-face{font-family:Inter;font-weight:400;src:url(../../../site/public/chute/fonts/inter-latin-400-normal.woff2)}
+@font-face{font-family:Inter;font-weight:500;src:url(../../../site/public/chute/fonts/inter-latin-500-normal.woff2)}
+@font-face{font-family:Inter;font-weight:600;src:url(../../../site/public/chute/fonts/inter-latin-600-normal.woff2)}
+@font-face{font-family:"Inter Tight";font-weight:600;src:url(../../../site/public/chute/fonts/inter-tight-latin-600-normal.woff2)}
+@font-face{font-family:"JetBrains Mono";font-weight:400;src:url(../../../site/public/chute/fonts/jetbrains-mono-latin-400-normal.woff2)}
+@font-face{font-family:"JetBrains Mono";font-weight:500;src:url(../../../site/public/chute/fonts/jetbrains-mono-latin-500-normal.woff2)}
+:root{--bg:#f4f4f0;--ink:#121212;--t2:#4b4b48;--t3:#73736e;--line:#e2e2dc;--lime:#c6f135;--desk:#dcdcd5;--mono:"JetBrains Mono",monospace;--sans:Inter,sans-serif;--display:"Inter Tight",Inter,sans-serif}
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:var(--sans);-webkit-font-smoothing:antialiased;overflow:hidden;font-variant-ligatures:none;font-feature-settings:"calt" 0,"liga" 0}
+.brand{display:flex;align-items:center;gap:14px;font:600 40px/1 var(--display);letter-spacing:-.02em}
+.brand img{display:block}
+.pill{display:inline-flex;align-items:center;gap:16px;background:var(--ink);color:#fff;border-radius:14px;font:500 30px/1 var(--mono);padding:20px 28px}
+.pill b{width:12px;height:12px;border-radius:50%;background:var(--lime);flex:none}
