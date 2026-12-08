@@ -376,11 +376,11 @@ async function upCommand(args) {
   writeFileSync(join(room.dir, "room.json"), JSON.stringify(room, null, 2) + "\n", { mode: 0o600 });
   await writeConfig({ ...await readConfig(), room: name });
   if (args.join) return console.log(`Joined room ${name} as ${joinName}. Attach your agent (run in its project folder; use codex in place of claude for Codex):\n  ${attachLine(room.space, atomicTokenFile(join(room.dir, `${joinName}.token`), joinToken))}`);
-  const you = await roomMember(room, "you", "human"), agent = args.agent || "agent-1", agentFile = await roomMember(room, agent, "agent");
+  const you = await roomMember(room, "you", "human"), agent = args.agent || "agent-1", agentFile = await roomMember(room, agent, "agent", true);
   console.log(`Room ${name} is up: ${room.space}${host ? "" : " (local hub, this machine only)"}
 You (human, can send corrections): ${you}
 
-Attach ${agent} (run in its project folder; use codex in place of claude for Codex):
+Attach ${agent}, the room's lead: it can send the other agents corrections (run in its project folder; use codex in place of claude for Codex):
   ${attachLine(room.space, agentFile)}
 Optional, Claude Code only: push room messages into its running session between tool calls (same folder):
   ${cliCommand()} hooks install --space ${room.space} --token-file "${agentFile}"
@@ -403,12 +403,12 @@ async function roomInviteCommand(args) {
 Shared folder: ${process.platform === "win32" ? `$env:CHUTE_TOKEN_FILE="${file}"; claude` : `CHUTE_TOKEN_FILE="${file}" claude`}`);
 }
 
-async function roomMember(room, name, kind) {
+async function roomMember(room, name, kind, lead = false) {
   const file = join(room.dir, `${name}.token`);
   if (room.host) return existsSync(file) ? file : atomicTokenFile(file, (await admin({ host: room.host, adminToken: tokenFrom(room.adminTokenFile), method: "POST", path: `admin/space/${encodeURIComponent(room.name)}/members`, body: { name, kind } })).token);
   const token = existsSync(file) ? tokenFrom(file) : `op_${randomBytes(32).toString("hex")}`;
   const { connectHub } = await import("./lib/hub-client.mjs"), socket = await connectHub();
-  socket.write(JSON.stringify({ type: "add-member", space: room.space, name, kind, token }) + "\n");
+  socket.write(JSON.stringify({ type: "add-member", space: room.space, name, kind, token, lead }) + "\n");
   await new Promise((resolveValue, reject) => { const timer = setTimeout(() => reject(new Error("hub did not respond")), 3000); socket.once("data", () => { clearTimeout(timer); resolveValue(); }); socket.once("error", reject); });
   socket.destroy();
   return atomicTokenFile(file, token);

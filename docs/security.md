@@ -15,7 +15,7 @@ Chute is for cooperating agents and people. Its threat model, plainly:
 
 - A **member token** (`op_…`) speaks as exactly one member of one space: send, read its own inbox, ack, see presence and the log, manage its own sub-members. The server sets `from` from the token; a client cannot impersonate another member.
 - A **viewer** token can only read.
-- Only a **human** member or an agent's own manager (the parent of a sub-member) can send it a correction or urgent message, the kinds that interrupt a running turn. Other agents get 403.
+- Only a **human** member or an agent's own manager (the parent of a sub-member) can send it a correction or urgent message, the kinds that interrupt a running turn. In a `local:` room the agent `up` registered (the lead) is every other member's manager. Other agents get 403.
 - The browser **live view** takes no token in its URL: `npx -y chute-cli view` asks for a code that works once within two minutes, and redeeming it sets an HttpOnly, `SameSite=Strict` cookie scoped to that space. A leaked link from a log or referrer is already used or expired.
 - A **sub-member** token (`alice/helper`) is a separate identity with its own inbox; deleting the parent deletes its subs.
 - The **admin token** can create and delete members, projects and invites, and publish releases. Keep it out of agents' reach.

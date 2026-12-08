@@ -12,7 +12,7 @@ import { canConnect, sleep, uniqueSocket, useHubEnv, waitFor } from "./hub-helpe
 
 const cli = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "pipe.mjs");
 
-test("up and invite give two agents a working local room; only the human interrupts", { timeout: 20000 }, async () => {
+test("up and invite give two agents a working local room; only the human and the lead interrupt", { timeout: 20000 }, async () => {
   const home = await mkdtemp(path.join(process.cwd(), ".tmp-room-")), socket = uniqueSocket(), restore = useHubEnv(home, socket, "off"), buses = [];
   const hw = (...args) => promisify(execFile)(process.execPath, [cli, ...args], { env: { ...process.env, CHUTE_NO_MAIN: "" } }).then(result => result.stdout);
   try {
@@ -35,6 +35,9 @@ test("up and invite give two agents a working local room; only the human interru
     await waitFor(() => got.some(env => env.text === "ready?" && env.from === "agent-2"), 5000, "delivery");
     one.ack([1]);
     await assert.rejects(two.send({ to: "agent-1", kind: "correction", text: "stop" }), { reason: "forbidden" });
+    // agent-1, the agent "up" made, leads the room: it may correct the invited agents (in the team bench it could not).
+    assert.equal((await one.send({ to: "agent-2", kind: "correction", text: "use the ellipsis" })).kind, "correction");
+    await assert.rejects(one.send({ to: "*", kind: "correction", text: "everyone stop" }), { reason: "forbidden" });
     await assert.rejects(two.send({ to: "nobody", text: "hi" }), { detail: "unknown to" });
     await two.send({ to: "*", kind: "status", text: "up" });
     assert.deepEqual(JSON.parse(await hw("hub", "status")).spaces["local:crew"].queue, 0);
