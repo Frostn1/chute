@@ -82,6 +82,24 @@ test("a final report or a lost connection closes the holder's claims and tells t
   } finally { for (const bus of buses) bus.close(); await hw("hub", "stop").catch(() => {}); restore(); await rm(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); }
 });
 
+test("an agent that leaves with a direct message unread: the sender is told, once", { timeout: 20000 }, async () => {
+  const home = await mkdtemp(path.join(process.cwd(), ".tmp-room-")), socket = uniqueSocket(), restore = useHubEnv(home, socket, "off"), buses = [];
+  const hw = (...args) => promisify(execFile)(process.execPath, [cli, ...args], { env: { ...process.env, CHUTE_NO_MAIN: "", CHUTE_LEAVE_NOTICE_SEC: "0.2" } }).then(result => result.stdout);
+  const as = name => ["--space", "local:crew", "--token-file", path.join(home, "rooms", "crew", `${name}.token`)];
+  const attach = async name => { const bus = connectSpace({ url: "local:crew", token: (await readFile(path.join(home, "rooms", "crew", `${name}.token`), "utf8")).trim() }); buses.push(bus); await waitFor(() => bus.me === name, 5000, name); return bus; };
+  try {
+    await hw("up", "--room", "crew"); await hw("invite");
+    const one = await attach("agent-1"), two = await attach("agent-2");
+    const change = await one.send({ to: "agent-2", kind: "correction", text: "end with an ellipsis" });
+    await one.send({ to: "*", text: "plan posted" });
+    two.close();
+    const notice = await waitFor(async () => (await hw("inbox", ...as("agent-1"))).match(/agent-2 left the room without reading #(\d+) from you/), 5000, "leave notice");
+    assert.equal(Number(notice[1]), change.id);
+    await attach("agent-2").then(bus => bus.close()); await sleep(600);
+    assert.equal((await hw("inbox", ...as("agent-1"))).match(/left the room/g).length, 1);
+  } finally { for (const bus of buses) bus.close(); await hw("hub", "stop").catch(() => {}); restore(); await rm(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); }
+});
+
 test("a changed note in a local room briefs the holder of an overlapping claim", { timeout: 20000 }, async () => {
   const home = await mkdtemp(path.join(process.cwd(), ".tmp-room-")), socket = uniqueSocket(), restore = useHubEnv(home, socket, "off");
   const hw = (...args) => promisify(execFile)(process.execPath, [cli, ...args], { env: { ...process.env, CHUTE_NO_MAIN: "" } }).then(result => result.stdout);
@@ -139,7 +157,7 @@ test("after up, claim/who/send default to the current room as you, and hooks ins
     const file = (await hw("hooks", "install", "--dir", project)).trim(), settings = JSON.parse(await readFile(file, "utf8"));
     const command = settings.hooks.PreToolUse[0].hooks[0].command;
     assert.match(command, /^npx -y chute-cli hook --space local:crew --token-file ".*agent-1\.token"$/);
-    assert.deepEqual(Object.keys(settings.hooks).sort(), ["PostToolUse", "PreToolUse", "SessionStart"]);
+    assert.deepEqual(Object.keys(settings.hooks).sort(), ["PostToolUse", "PreToolUse", "SessionStart", "Stop"]);
     // The hook command with those arguments reads agent-1's inbox (run here through this checkout instead of npx).
     const hookArgs = command.replace(/^npx -y chute-cli /, "").match(/"[^"]*"|\S+/g).map(item => item.replace(/^"|"$/g, ""));
     const child = execFile(process.execPath, [cli, ...hookArgs], { env: { ...env, CHUTE_HOOK_THROTTLE_MS: "0" } }), out = new Promise(resolve => { let text = ""; child.stdout.on("data", chunk => text += chunk); child.once("exit", () => resolve(text)); });

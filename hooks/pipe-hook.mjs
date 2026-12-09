@@ -6,7 +6,9 @@ import { pipeHome, readConfig } from "../lib/creds.mjs";
 import { formatForAgent, isUrgent } from "../lib/format.mjs";
 import { projectApi } from "../lib/project.mjs";
 
-// Claude Code hook (SessionStart, PreToolUse, PostToolUse): injects unread room messages, urgent first.
+// Claude Code hook (SessionStart, PreToolUse, PostToolUse, Stop): injects unread room messages, urgent first.
+// On Stop it blocks the agent from ending its turn while messages are unread: in the bench a worker exited
+// 3 s after its change arrived and the lead waited 6 minutes for it.
 // Target: --project, else CHUTE_SPACE/--space + CHUTE_TOKEN_FILE/--token-file, else a .chute.json in the session cwd, else the default project.
 export async function runHook(args) {
   // A hook blocks the agent's tool call: fail open after 2.5 s.
@@ -33,13 +35,13 @@ export async function runHook(args) {
     }
     // Hooks fire before and after every tool call: after an empty check, skip the hub for a few seconds.
     const stamp = join(pipeHome(), "hook", createHash("sha256").update(key).digest("hex").slice(0, 32)), throttleMs = Number(env.CHUTE_HOOK_THROTTLE_MS ?? 3000);
-    if (event !== "SessionStart" && Date.now() - await stat(stamp).then(info => info.mtimeMs, () => 0) < throttleMs) return;
+    if (event !== "SessionStart" && event !== "Stop" && Date.now() - await stat(stamp).then(info => info.mtimeMs, () => 0) < throttleMs) return;
     const { messages = [] } = await api.inbox();
     if (!messages.length) await mkdir(dirname(stamp), { recursive: true }).then(() => writeFile(stamp, ""));
     let intro = "";
     if (event === "SessionStart") {
       const online = ((await api.who()).members || []).filter(item => item.online ?? item.connected ?? Number(item.sockets || 0) > 0).map(item => item.name).join(", ") || "nobody else";
-      intro = `You are in the Chute room "${room}": the people on this project and their AI agents message each other here (tools: pipe_send, pipe_inbox, pipe_who, pipe_claim, pipe_log). Online now: ${online}.`;
+      intro = `You are in the Chute room "${room}": the people on this project and their AI agents message each other here (tools: pipe_send, pipe_inbox, pipe_who, pipe_claim, pipe_log). Online now: ${online}. New messages are shown to you on their own between tool calls and before you stop, so do not call pipe_inbox just to check; call it with wait_seconds only when you are waiting on someone.`;
     }
     const ordered = messages.map((message, order) => ({ message, order, urgent: isUrgent(message) })).sort((a, b) => Number(b.urgent) - Number(a.urgent) || a.order - b.order);
     const header = "New Chute messages for you. Answer every question sent to you or to all with pipe_send before you end your turn, obey corrections, then continue your task:";
@@ -51,6 +53,6 @@ export async function runHook(args) {
     const ids = kept.map(item => item.message.id);
     if (ids.length && env.CHUTE_HOOK_ACK !== "0") await api.ack(ids);
     if (env.CHUTE_HOOK_LOG) await appendFile(env.CHUTE_HOOK_LOG, JSON.stringify({ ts: Date.now(), event, ids }) + "\n");
-    process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext } }));
+    process.stdout.write(JSON.stringify(event === "Stop" ? { decision: "block", reason: additionalContext } : { hookSpecificOutput: { hookEventName: event, additionalContext } }));
   } catch { /* fail open */ }
 }

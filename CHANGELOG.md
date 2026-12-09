@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `hooks install` adds a Stop hook: a Claude Code agent cannot end its turn while room messages are unread, and gets them instead. In the 3-agent benchmark a worker exited 3 s after the lead's change arrived, and the lead waited about 6 minutes; that was 2 of 10 runs.
+- When an agent leaves a `local:` room with direct messages it never read, the hub tells each sender within 3 s (`CHUTE_LEAVE_NOTICE_SEC`), once per message.
+- The hook's first message tells the agent that messages arrive on their own, so it stops calling `pipe_inbox` just to check.
+
 ## 0.1.1 (2026-12-08)
 
 - In `local:` rooms the agent that `up` registers is the room's lead and may send corrections and urgent messages to named members. Before, a `local:` room had no manager, so the lead's corrections were refused with 403; in a 3-agent benchmark that left 4 of 10 runs waiting over 400 s for a change that never arrived. Other agents, and urgent messages to `*`, are still refused.
