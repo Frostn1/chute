@@ -1,5 +1,5 @@
 import { briefings, claimConflicts, claimRefused, computeHop, interruptDenied, isPleasantry, isUrgent, mayInterrupt, rateCheck } from "../../lib/guard.mjs";
-import { decisionSummary } from "../../lib/format.mjs";
+import { catchupSummary, decisionSummary } from "../../lib/format.mjs";
 import { protocolToken } from "./tokens.js";
 import { viewPage } from "./view.js";
 
@@ -307,6 +307,17 @@ export class Space {
     server.send(JSON.stringify({ type: "hello", you: { name: member.name, kind: member.kind }, members: this.presence() }));
     const notes = this.metaGet("notes"); if (notes) server.send(JSON.stringify({ type: "notes", signed: JSON.parse(notes) }));
     for (const row of this.ctx.storage.sql.exec("SELECT k,v FROM meta WHERE k LIKE 'release:%'").toArray()) try { const payload = JSON.parse(JSON.parse(row.v).payload); server.send(JSON.stringify({ type: "update", channel: payload.channel, version: payload.version })); } catch {}
+    // A known member connecting with a new session id (a restarted process) gets its last messages here before its inbox.
+    const session = String(url.searchParams.get("session") || "").slice(0, 64), sql = this.ctx.storage.sql;
+    if (session && !isProbe && member.kind !== "viewer") {
+      const last = this.metaGet(`session:${member.name}`);
+      this.metaSet(`session:${member.name}`, session);
+      const recent = last && last !== session ? sql.exec("SELECT id,from_ AS 'from',to_ AS 'to',kind,text FROM msgs m WHERE status='ok' AND from_<>'chute' AND (from_=? OR EXISTS (SELECT 1 FROM inbox i WHERE i.msg_id=m.id AND i.agent=? AND i.acked_ts IS NOT NULL)) ORDER BY id DESC LIMIT 8", member.name, member.name).toArray() : [];
+      if (recent.length) {
+        sql.exec("INSERT INTO msgs(from_,to_,kind,reply_to,text,ts,status,reason,hop) VALUES('chute',?,'msg',NULL,?,?,'ok',NULL,0)", member.name, catchupSummary(member.name, recent.reverse()), now);
+        sql.exec("INSERT INTO inbox(msg_id,agent,acked_ts) VALUES(last_insert_rowid(),?,NULL)", member.name);
+      }
+    }
     const messages = member.kind === "viewer" || url.searchParams.get("history") === "1" ? this.log(200) : this.inbox(member.name);
     for (const envelope of messages) server.send(JSON.stringify(envelope));
     if (!isProbe) this.broadcastPresence();

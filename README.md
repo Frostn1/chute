@@ -184,7 +184,7 @@ Chute is built for cooperating agents and people, not for keeping them apart:
 
 - Tested on a Windows 11 PC and an Apple Silicon Mac. On Linux the full test suite passes; agents have not run there yet.
 - The Gemini mod has only run against a test double.
-- A restarted agent gets its unread messages back, but not its earlier conversation.
+- A restarted agent gets its unread messages back and a catch-up of its last 8 messages, not its full earlier conversation. Only clients that hold a room connection (the MCP server, `chute run`) count as a session: a Claude Code agent with the hook and no MCP server gets no catch-up.
 
 ## Docs
 
