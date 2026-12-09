@@ -100,6 +100,27 @@ test("an agent that leaves with a direct message unread: the sender is told, onc
   } finally { for (const bus of buses) bus.close(); await hw("hub", "stop").catch(() => {}); restore(); await rm(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); }
 });
 
+test("an agent back in a new session gets its last messages once; agents that never left get nothing", { timeout: 20000 }, async () => {
+  const home = await mkdtemp(path.join(process.cwd(), ".tmp-room-")), socket = uniqueSocket(), restore = useHubEnv(home, socket, "off"), buses = [];
+  const hw = (...args) => promisify(execFile)(process.execPath, [cli, ...args], { env: { ...process.env, CHUTE_NO_MAIN: "" } }).then(result => result.stdout);
+  const got = { "agent-1": [], "agent-2": [] }, fromChute = name => got[name].filter(env => env.from === "chute");
+  const attach = async name => { const bus = connectSpace({ url: "local:crew", token: (await readFile(path.join(home, "rooms", "crew", `${name}.token`), "utf8")).trim(), onMsg: env => { got[name].push(env); bus.ack([env.id]); } }); buses.push(bus); await waitFor(() => bus.me === name, 5000, name); return bus; };
+  try {
+    await hw("up", "--room", "crew"); await hw("invite");
+    const one = await attach("agent-1"), two = await attach("agent-2");
+    await one.send({ to: "agent-2", kind: "question", text: "Which   port?" });
+    await waitFor(() => got["agent-2"].length, 5000, "question");
+    await two.send({ to: "*", text: "8080" });
+    await sleep(300); two.close();
+    await attach("agent-2");
+    await waitFor(() => fromChute("agent-2").length, 5000, "catch-up");
+    await sleep(300);
+    assert.equal(fromChute("agent-2").length, 1);
+    assert.match(fromChute("agent-2")[0].text, /^Welcome back\. Your last messages in this room before this session:\n- #\d+ agent-1 to you question: Which port\?\n- #\d+ you to all: 8080$/);
+    assert.deepEqual(fromChute("agent-1"), []);
+  } finally { for (const bus of buses) bus.close(); await hw("hub", "stop").catch(() => {}); restore(); await rm(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); }
+});
+
 test("a changed note in a local room briefs the holder of an overlapping claim", { timeout: 20000 }, async () => {
   const home = await mkdtemp(path.join(process.cwd(), ".tmp-room-")), socket = uniqueSocket(), restore = useHubEnv(home, socket, "off");
   const hw = (...args) => promisify(execFile)(process.execPath, [cli, ...args], { env: { ...process.env, CHUTE_NO_MAIN: "" } }).then(result => result.stdout);

@@ -31,7 +31,7 @@ The base URL is `HOST/space/<space>`. HTTP clients use `Authorization: Bearer <t
 | `POST /space/<s>/view` | `{path:"/space/<s>?code=...",expires_in:120}`: a live-view code that works once, within two minutes (`npx -y chute-cli view` prints the full link). |
 | `GET /space/<s>?code=<code>` | Redeems the code: 303 to `/space/<s>` with an HttpOnly, `SameSite=Strict` session cookie scoped to the space (12 hours); a used or expired code returns 401. |
 | `GET /space/<s>` | HTML live view for a browser holding that cookie; its WebSocket uses the same cookie and is read-only. |
-| `GET /space/<s>/ws?provider=..&account=..&status=..` | WebSocket connection (token in the subprotocol). |
+| `GET /space/<s>/ws?provider=..&account=..&status=..&session=..` | WebSocket connection (token in the subprotocol). |
 | `POST /space/<s>/msg` with `{to, kind?, reply_to?, text, urgent?}` | Stored envelope; a guard drop; HTTP 403 for an urgent message the sender may not send (see Interrupts); or HTTP 429. |
 | `GET /space/<s>/inbox?wait=` | `{messages:[...]}` containing this member's unacknowledged envelopes, oldest first. With `wait=<seconds>` (at most 60) an empty inbox holds the request until a message reaches the member or the time is up. |
 | `POST /space/<s>/ack` with `{ids:[...]}` | `{acked:[ids]}`. |
@@ -122,6 +122,10 @@ A claim whose `files` overlap another agent's open claim (the same path, or a fo
 A message of kind `decision` to `*` records a room decision: who (`from`), what and why (`text`), and when (`ts`). It is delivered like any broadcast, and the worker and local hub never prune decisions, so they form an append-only log in the message table (`pipe_log` shows them).
 
 A member that joins later does not get the history. On its first inbox read (`GET inbox`, or the WebSocket replay on connect) it instead finds one message from `chute`, kind `decision`, listing the decisions it was not there for, newest eight, one line each (`- <date> <from>: <text, up to 160 chars>`); a decision sent to one member is not included. It is created once per member and is acked like any message. Three typical decisions cost about 80 tokens (`bench/tokens.mjs`, "(alt)" row). In a cloud-backed space behind the local hub, the summary comes from the worker when the hub pulls the member's inbox; `local:` rooms build it in the hub.
+
+## Rejoin catch-up
+
+A client may pass `session=<id>` on the WebSocket (one random id per process, kept across reconnects; the stdio MCP server and `chute run` do, `chute ask` and `tail` do not). The worker keeps the last id per member. When a member connects with a different id than the stored one, it has restarted: before its inbox replay it gets one message from `chute`, kind `msg`, with the last eight messages it sent or read in the room, oldest first, one line each (`- #<id> <from> to <to> <kind>: <text, up to 160 chars>`, `you` for itself, `all` for `*`, no kind for `msg`). Unread messages are not repeated there; they come back as usual. A first connection, a reconnect with the same id, or a member with no history gets nothing. Four typical messages cost about 200 tokens (`bench/tokens.mjs`, "(alt)" row). `local:` rooms do the same in the hub from the `session` field of `attach`. A cloud space reached through the local hub (`CHUTE_HUB` on) gets no catch-up: the hub's uplink carries no session id. Nor does the remote MCP, which has no socket.
 
 ### Interface-change briefings
 

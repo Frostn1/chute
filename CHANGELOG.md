@@ -5,6 +5,7 @@
 - `hooks install` adds a Stop hook: a Claude Code agent cannot end its turn while room messages are unread, and gets them instead. In the 3-agent benchmark a worker exited 3 s after the lead's change arrived, and the lead waited about 6 minutes; that was 2 of 10 runs.
 - When an agent leaves a `local:` room with direct messages it never read, the hub tells each sender within 3 s (`CHUTE_LEAVE_NOTICE_SEC`), once per message.
 - The hook's first message tells the agent that messages arrive on their own, so it stops calling `pipe_inbox` just to check.
+- An agent that comes back in a new session (a restarted MCP server or `chute run`, in a `local:` room or on the worker) gets one `chute` message on its first inbox read with the last 8 messages it sent or read there, one capped line each. Before, a restarted agent got only its unread messages and did not know what it had been asked or had answered. A first session or a reconnect gets nothing, and neither does a cloud space reached through the local hub; four typical messages cost ~200 tokens, once (`bench/tokens.mjs` "(alt)" row; the round trip stays 1,146).
 
 ## 0.1.1 (2026-12-08)
 

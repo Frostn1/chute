@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -79,7 +80,7 @@ export async function main(argv = []) {
     const stored = tokenFile ? null : await getCredential(cfg);
     state.ready = Boolean(tokenFile || stored);
     api = projectApi(cfg); info = { project, agent: stored?.agent || cfg.as };
-    startPresence = () => { const socket = keepPresence(api, { provider, account }, arrived); close = () => socket.close(); };
+    startPresence = () => { const socket = keepPresence(api, { provider, account, session: randomUUID() }, arrived); close = () => socket.close(); };
     if (!state.ready) void deviceLogin({
       ...cfg, client: "mcp",
       onCode(code) { state.code = code; console.error(`Open ${code.verification_uri_complete} and approve. Code: ${code.user_code}`); },

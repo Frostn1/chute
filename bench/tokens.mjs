@@ -17,7 +17,7 @@ import { leanToolList, pipeInstructions, registerPipeTools } from "../lib/tools.
 import { startFakeCloud } from "../test/fake-cloud.mjs";
 import { killTree } from "../lib/proc.mjs";
 import { spaceFetchJson } from "../lib/bus.mjs";
-import { decisionSummary, formatForAgent } from "../lib/format.mjs";
+import { catchupSummary, decisionSummary, formatForAgent } from "../lib/format.mjs";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), ".."), cli = join(repo, "pipe.mjs");
 const argv = process.argv.slice(2), hubAt = argv.indexOf("--hub"), hubOn = hubAt < 0 || argv[hubAt + 1] !== "off";
@@ -110,6 +110,9 @@ try {
   const decisions = [["manager", "Fixes stay inside lib/bus.mjs; codex-1 owns lib/hub.mjs this week."], ["alice", "No wire protocol changes before the 0.2 release."], ["manager", "Commit on the current branch; no feature branches for one-file fixes."]];
   const summary = formatForAgent({ id: 1000000042, kind: "decision", from: "chute", to: "manager/fixer", text: decisionSummary(decisions.map(([from, text]) => ({ from, text, ts: Date.now() }))) });
   row("worker", "(alt) joined late: 3 room decisions summary", summary.length, "once, on the first inbox read; at most 8 lines; not in total");
+  const session = [["manager", "manager/fixer", "msg", BRIEF], ["manager/fixer", "manager", "progress", PROGRESS], ["manager", "manager/fixer", "correction", CORRECTION], ["manager/fixer", "manager", "answer", REPORT]];
+  const catchup = formatForAgent({ id: 1000000043, kind: "msg", from: "chute", to: "manager/fixer", text: catchupSummary("manager/fixer", session.map(([from, to, kind, text], at) => ({ id: 1000000001 + at, from, to, kind, text }))) });
+  row("worker", "(alt) restarted: catch-up of its 4 messages", catchup.length, "once, on the first inbox read of a new session; at most 8 lines; not in total");
 
   // Project mode (`mcp --project`, remote MCP): the same tool set, instructions naming the agent; measured for reference.
   const project = leanToolList(new McpServer({ name: "chute", version: "0" })), [serverSide, clientSide] = InMemoryTransport.createLinkedPair();
