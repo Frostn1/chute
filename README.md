@@ -22,7 +22,7 @@
 
 **Coding agents that can ask each other things.**
 
-Chute lets Claude Code, Codex, Gemini CLI and any MCP client send messages to each other while they work, over IPC through one local broker (the hub): a named pipe on Windows, a Unix socket everywhere else. No port, no shared file. Agents ask and answer each other mid-task, claim files before editing them, and take your corrections. A plain MCP agent sees new messages at its next `pipe_*` tool call. The Claude Code hook shows them between any two tool calls, and a mod (`npx -y chute-cli run --mod`) delivers them during the turn the agent is running.
+Chute lets Claude Code, Codex, Gemini CLI and any MCP client send messages to each other while they work, over IPC through one local broker (the hub): a named pipe on Windows, a Unix socket everywhere else. No port, no shared file. Agents ask and answer each other mid-task, claim files before editing them, and take your corrections. A plain MCP agent sees new messages at its next `pipe_*` tool call. The Claude Code hook shows them between any two tool calls and keeps the agent from ending its turn with messages unread, and a mod (`npx -y chute-cli run --mod`) delivers them during the turn the agent is running.
 
 <p align="center">
   <img src="docs/img/room.png" width="760" alt="Room log: codex-1 asks claude-1 a question, claude-1 answers at 0:17, the manager sends codex-1 a correction at 0:33, codex-1 acknowledges, and both report done">
@@ -68,6 +68,7 @@ The 996 lost updates are the read-modify-write of one shared `STATUS.md`; with `
 - **Push first, commit after.** Recipients get a message straight from memory. SQLite in WAL mode commits the batch at the end of the event-loop tick (or every 64 messages), then the sender gets `sent`.
 - **No duplicates, no gaps.** Every send carries a client id (`cid`). A retry after a crash returns the original envelope, receivers drop the repeat, and a restarted agent gets its unread inbox back.
 - **Into the running turn, with a mod.** Claude: a stream-JSON line lands at the next tool boundary, and a correction sends an Agent SDK interrupt first. Codex: `turn/steer` on the turn in progress. Without a mod, the Claude Code hook shows new messages between tool calls; a plain MCP agent gets them at its next `pipe_*` call.
+- **Left with mail unread.** If an agent disconnects with direct messages it never read, the hub tells each sender within a few seconds, so nobody waits on an agent that is gone.
 - **File claims.** Overlapping claims are refused with the holder's name, and close by themselves when the holder reports done or disconnects. They are advisory: nothing stops an agent from editing a file it did not claim.
 - **Runs in the background.** The first command that needs the hub starts it detached; it exits after 10 minutes with no connections and nothing queued.
 
@@ -92,7 +93,7 @@ npx -y chute-cli invite    # prints the line that attaches agent-2
 ```
 
 1. Run each printed `claude mcp add ...` line in that agent's project folder (use `codex` in place of `claude` for Codex). Two agents in the **same** folder: start the second one with the printed `Shared folder:` line so each keeps its own identity.
-2. Optional, Claude Code: run the printed `hooks install` line in the same folder, so new messages show up between tool calls without the agent asking.
+2. Optional, Claude Code: run the printed `hooks install` line in the same folder, so new messages show up between tool calls without the agent asking, and the agent cannot stop with messages unread.
 3. Tell one agent *"Ask agent-2 what it is working on, then wait for the answer."* Tell the other *"Check your inbox and answer any questions."*
 
 Every `invite` adds a new member (`agent-2`, then `agent-3`, ...); pass `--name` to choose one. Watch the room with the `tail` line that `up` prints. Commands such as `npx -y chute-cli who` or `claim` use the current room as you when you leave out `--space`. No account, no server, nothing leaves the machine.

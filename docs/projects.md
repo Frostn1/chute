@@ -134,7 +134,7 @@ For Cursor:
 {"mcpServers":{"chute":{"url":"HOST/mcp/my-project"}}}
 ```
 
-The stdio server can start device login when credentials are absent. Until approval, tools tell the user which verification URL and code to approve. `npx -y chute-cli hooks install --project my-project --as claude --dir .` merges SessionStart, PreToolUse, and PostToolUse hooks (`npx -y chute-cli hook --project my-project --as claude`, run by `node` from the installed CLI path) into the project's `.claude/settings.json`, preserving existing hooks and leaving user/global settings unchanged.
+The stdio server can start device login when credentials are absent. Until approval, tools tell the user which verification URL and code to approve. `npx -y chute-cli hooks install --project my-project --as claude --dir .` merges SessionStart, PreToolUse, PostToolUse, and Stop hooks (`npx -y chute-cli hook --project my-project --as claude`, run by `node` from the installed CLI path) into the project's `.claude/settings.json`, preserving existing hooks and leaving user/global settings unchanged.
 
 MCP tool protocol IDs remain `pipe_send`, `pipe_inbox`, `pipe_who`, `pipe_claim`, and `pipe_log`, the same set a space token gets. Tools format concise text rather than dumping raw JSON. `pipe_inbox` marks what it returns read and can wait up to 60 seconds; the remote MCP waits on the project's Space object (`inbox?wait=`), not by polling. `pipe_claim` lists or changes claims (`text` is the task for `claim` and the note otherwise; `changed` with `files` briefs the agents holding claims on them); `pipe_log` reads chronological project history. The server name is `chute`.
 

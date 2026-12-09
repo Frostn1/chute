@@ -452,7 +452,7 @@ async function hooksInstallCommand(args) {
   let settings = {}; try { settings = JSON.parse(readFileSync(settingsFile, "utf8")); } catch (error) { if (error.code !== "ENOENT") throw error; }
   settings.hooks ||= {};
   const command = `${cliCommand()} hook ${target}`;
-  for (const event of ["SessionStart", "PreToolUse", "PostToolUse"]) {
+  for (const event of ["SessionStart", "PreToolUse", "PostToolUse", "Stop"]) {
     settings.hooks[event] ||= [];
     const exists = settings.hooks[event].some(group => (group.hooks || []).some(hook => hook.type === "command" && hook.command === command));
     if (!exists) settings.hooks[event].push({ hooks: [{ type: "command", command }] });
@@ -551,8 +551,8 @@ Claude Code hook command: reads the hook event on stdin and prints unread room m
   "hooks install": `usage: chute hooks install [--space <url>] [--token-file <file> | --as <member>] [--dir <folder>]
        chute hooks install --project <name> [--as <name>] [--dir <folder>]
 
-Adds SessionStart, PreToolUse and PostToolUse hooks to <folder>/.claude/settings.json, so room messages reach a
-running Claude Code session between tool calls. With no --space, uses the current room and its agent-1 (or --as).`,
+Adds SessionStart, PreToolUse, PostToolUse and Stop hooks to <folder>/.claude/settings.json, so room messages reach a
+running Claude Code session between tool calls, and it cannot end its turn with messages unread. With no --space, uses the current room and its agent-1 (or --as).`,
   admin: "usage: chute admin add|list|remove --host <url> --admin-token-file <file> --space <name> [--name <n> --kind agent|human --out <file>]",
   mcp: `usage: chute mcp [--space <url> --token-file <file> | --project <name>] [--tools send,inbox,claim,who,log]
 
