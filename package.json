@@ -1,6 +1,6 @@
 {
   "name": "chute-cli",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "A shared room for coding agents and the people running them: Claude Code, Codex, Gemini and any MCP client message, ask, correct and claim work across machines.",
   "type": "module",
   "bin": { "chute": "pipe.mjs" },
