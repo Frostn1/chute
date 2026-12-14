@@ -33,6 +33,7 @@ export class Space {
     if (!memberColumns.has("user_id")) sql.exec("ALTER TABLE members ADD COLUMN user_id TEXT");
     if (!memberColumns.has("parent")) sql.exec("ALTER TABLE members ADD COLUMN parent TEXT");
     sql.exec("CREATE TABLE IF NOT EXISTS msgs(id INTEGER PRIMARY KEY AUTOINCREMENT, from_ TEXT NOT NULL, to_ TEXT NOT NULL, kind TEXT NOT NULL, reply_to INTEGER, text TEXT NOT NULL, ts INTEGER NOT NULL, status TEXT NOT NULL, reason TEXT, hop INTEGER NOT NULL)");
+    if (!new Set(sql.exec("PRAGMA table_info(msgs)").toArray().map(row => row.name)).has("urgent")) sql.exec("ALTER TABLE msgs ADD COLUMN urgent INTEGER");
     sql.exec("CREATE TABLE IF NOT EXISTS inbox(msg_id INTEGER NOT NULL, agent TEXT NOT NULL, acked_ts INTEGER, PRIMARY KEY(msg_id,agent))");
     sql.exec("CREATE TABLE IF NOT EXISTS presence(name TEXT PRIMARY KEY, provider TEXT, account TEXT, status TEXT, last_seen INTEGER)");
     const presenceColumns = new Set(sql.exec("PRAGMA table_info(presence)").toArray().map(row => row.name));
@@ -402,10 +403,11 @@ export class Space {
     if (parent) parent.pleasantry = isPleasantry(parent.text, names, parent.kind);
     const hop = computeHop({ msg: { from: sender.name, to, pleasantry }, parent });
     const status = hop > 2 ? "dropped" : "ok", reason = status === "dropped" ? "loop_guard" : null;
-    sql.exec("INSERT INTO msgs(from_,to_,kind,reply_to,text,ts,status,reason,hop) VALUES(?,?,?,?,?,?,?,?,?)", sender.name, to, kind, replyTo, text, now, status, reason, hop);
+    const urgent = typeof body.urgent === "boolean" ? body.urgent : null;
+    sql.exec("INSERT INTO msgs(from_,to_,kind,reply_to,text,ts,status,reason,hop,urgent) VALUES(?,?,?,?,?,?,?,?,?,?)", sender.name, to, kind, replyTo, text, now, status, reason, hop, urgent === null ? null : Number(urgent));
     sql.exec("UPDATE claims SET last_hb=? WHERE agent=? AND status='open'", now, sender.name);
     const [{ id }] = sql.exec("SELECT last_insert_rowid() AS id").toArray();
-    const envelope = { type: "msg", id, space, from: sender.name, to, kind, reply_to: replyTo, text, ts: now, status, reason, hop };
+    const envelope = { type: "msg", id, space, from: sender.name, to, kind, reply_to: replyTo, text, ts: now, status, reason, hop, ...(urgent === null ? {} : { urgent }) };
     if (status === "ok") {
       const recipients = to === "*" ? sql.exec("SELECT name FROM members WHERE kind IN ('agent','human') AND name<>?", sender.name).toArray().map(x => x.name) : [to];
       for (const recipient of recipients) sql.exec("INSERT OR IGNORE INTO inbox(msg_id,agent,acked_ts) VALUES(?,?,NULL)", id, recipient);
@@ -590,7 +592,7 @@ export class Space {
         sql.exec("INSERT INTO inbox(msg_id,agent,acked_ts) VALUES(last_insert_rowid(),?,NULL)", name);
       }
     }
-    return sql.exec("SELECT m.id,m.from_ AS 'from',m.to_ AS 'to',m.kind,m.reply_to,m.text,m.ts,m.status,m.reason,m.hop FROM msgs m JOIN inbox i ON i.msg_id=m.id WHERE i.agent=? AND i.acked_ts IS NULL ORDER BY m.id", name).toArray().map(row => ({ type: "msg", ...row }));
+    return sql.exec("SELECT m.id,m.from_ AS 'from',m.to_ AS 'to',m.kind,m.reply_to,m.text,m.ts,m.status,m.reason,m.hop,m.urgent FROM msgs m JOIN inbox i ON i.msg_id=m.id WHERE i.agent=? AND i.acked_ts IS NULL ORDER BY m.id", name).toArray().map(({ urgent, ...row }) => ({ type: "msg", ...row, ...(urgent === null ? {} : { urgent: urgent === 1 }) }));
   }
 
   log(limit) {

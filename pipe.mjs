@@ -2,10 +2,11 @@
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { connectSpace, http, admin } from "./lib/bus.mjs";
-import { formatForAgent, parseDirectives, ROOM_RULES } from "./lib/format.mjs";
+import { digest, formatForAgent, isHeld, parseDirectives, ROOM_RULES } from "./lib/format.mjs";
 import { checkNeeds, loadMod } from "./lib/mods.mjs";
 import { DEFAULT_HOST, getAccess, pipeHome, readConfig, readCredentials, requireHost, writeConfig } from "./lib/creds.mjs";
 import { deviceLogin, jsonRequest, projectApi } from "./lib/project.mjs";
@@ -79,7 +80,7 @@ async function run(args) {
   const ctx = { agent: args.agent, brief: briefText + "\n\n" + rules, task: briefText, rules, space: args.space, tokenFile: resolve(args["token-file"]), pipeCli: process.env.CHUTE_LAUNCHER || fileURLToPath(import.meta.url), cwd, options, log: (kind, data = {}) => log("mod-event", { event: kind, data }), emit(text) { text = String(text); log("output", { text }); if (args["print-output"]) for (const line of text.split(/\r?\n/)) console.log(`[out] ${line}`); directiveStream(text); }, send: message => { const sent = outbound(message); sent.catch(() => {}); return sent; }, format: formatForAgent, setStatus(text) { statusText = String(text); } };
   const mod = loaded.create(ctx);
   if (!mod || typeof mod.start !== "function" || typeof mod.deliver !== "function") throw new Error(`Mod ${args.mod} create(ctx) must return start() and deliver()`);
-  const deliveryQueue = [], failedDeliveries = new Map(); let delivering = false, deliveryInFlight = 0, connectedOnce = false;
+  const deliveryQueue = [], failedDeliveries = new Map(), held = []; let delivering = false, deliveryInFlight = 0, connectedOnce = false;
   // Unanswered-question reminder: busy agents sometimes read a question and carry on with their task.
   // If no reply (reply_to = the question id, sent by any path: text line or MCP tool) arrives within
   // --opt remindAfterMs (default 40000, 0 = off), the runner re-delivers the question once, marked as a reminder.
@@ -87,7 +88,7 @@ async function run(args) {
   const remindTimer = setInterval(() => { if (!remindAfterMs || !started || stopping) return; for (const [id, item] of openQuestions) if (Date.now() - item.at > remindAfterMs) { openQuestions.delete(id); const env = { ...item.env, reminder: true, text: `REMINDER: you have not answered this question yet. Answer it now (reply_to ${id}), then continue.\n${item.env.text}` }; console.log(`[remind] #${id}`); log("reminder", { id }); deliveryInFlight++; Promise.resolve().then(() => mod.deliver(env)).catch(error => log("error", { where: "remind", id, error: error.message })).finally(() => { deliveryInFlight--; }); } }, 5000);
   const pump = async () => {
     if (!started || delivering || stopping) return; delivering = true;
-    try { while (deliveryQueue.length && !stopping) { deliveryQueue.sort((a, b) => a.id - b.id); const env = deliveryQueue.shift(); idleSince = null; console.log(args["print-output"] ? `[deliver] #${env.id} ${env.kind} ${env.from}->${args.agent}: ${oneLine(env.text, 200)}` : `[deliver] #${env.id} ${env.kind} ${env.from}->${args.agent}`); log("delivery", { envelope: env }); // Hand every message to the mod right away, in id order; ack each one when its own deliver() resolves.
+    try { while (deliveryQueue.length && !stopping) { deliveryQueue.sort((a, b) => a.id - b.id); const env = deliveryQueue.shift(); idleSince = null; if (isHeld(env) && mod.status?.().busy) { held.push(env); continue; } console.log(args["print-output"] ? `[deliver] #${env.id} ${env.kind} ${env.from}->${args.agent}: ${oneLine(env.text, 200)}` : `[deliver] #${env.id} ${env.kind} ${env.from}->${args.agent}`); log("delivery", { envelope: env }); // Hand every message to the mod right away, in id order; ack each one when its own deliver() resolves.
       deliveryInFlight++; Promise.resolve().then(() => mod.deliver(env)).then(() => { failedDeliveries.delete(env.id); log("delivered", { id: env.id }); console.log(`[delivered] #${env.id}`); bus.ack([env.id]); log("ack-sent", { ids: [env.id] }); if (env.kind === "question" && !env.reminder) openQuestions.set(env.id, { env, at: Date.now() }); }, error => { failedDeliveries.set(env.id, env); log("error", { where: "deliver", id: env.id, error: error.message }); }).finally(() => { deliveryInFlight--; }); } }
     finally { delivering = false; }
   };
@@ -101,7 +102,9 @@ async function run(args) {
   updatePresence(); const timer = setInterval(updatePresence, 10000);
   const shutdown = async (code = 0) => { if (stopping) return; stopping = true; clearInterval(timer); clearInterval(remindTimer); clearInterval(idleTimer); clearTimeout(maxTimer); updater?.close(); try { await mod.stop?.(); } finally { bus.close(); process.exit(code); } };
   const idleSeconds = Number(args["exit-when-idle"] || 0);
-  const idleTimer = setInterval(() => { if (!idleSeconds || stopping) return; const state = mod.status?.() || {}; const busy = state.exited === true ? false : state.busy === true; const eligible = Number(state.turns || 0) >= 1 && !busy && deliveryQueue.length === 0 && !delivering && deliveryInFlight === 0; if (!eligible) idleSince = null; else if (idleSince == null) idleSince = Date.now(); else if (Date.now() - idleSince >= idleSeconds * 1000) { console.log("[idle-exit]"); log("idle-exit", { seconds: idleSeconds }); void shutdown(0); } }, 1000);
+  // Held FYI messages go to the agent as one digest once its turn ends.
+  const flushHeld = () => { const items = held.splice(0), ids = items.map(item => item.id); log("digest", { ids }); deliveryInFlight++; Promise.resolve().then(() => mod.deliver({ id: ids[0], from: "chute", to: args.agent, kind: "status", text: digest(items) })).then(() => { bus.ack(ids); log("ack-sent", { ids }); }, error => { for (const item of items) failedDeliveries.set(item.id, item); log("error", { where: "digest", ids, error: error.message }); }).finally(() => { deliveryInFlight--; }); };
+  const idleTimer = setInterval(() => { if (stopping) return; const state = mod.status?.() || {}; const busy = state.exited === true ? false : state.busy === true; if (held.length && !busy) flushHeld(); if (!idleSeconds) return; const eligible = Number(state.turns || 0) >= 1 && !busy && held.length === 0 && deliveryQueue.length === 0 && !delivering && deliveryInFlight === 0; if (!eligible) idleSince = null; else if (idleSince == null) idleSince = Date.now(); else if (Date.now() - idleSince >= idleSeconds * 1000) { console.log("[idle-exit]"); log("idle-exit", { seconds: idleSeconds }); void shutdown(0); } }, 1000);
   const maxMinutes = Number(args["max-minutes"] || 0);
   const maxTimer = maxMinutes > 0 ? setTimeout(() => { log("max-minutes", { minutes: maxMinutes }); void shutdown(124); }, maxMinutes * 60_000) : null;
   process.once("SIGINT", () => shutdown(0)); process.once("SIGTERM", () => shutdown(0));
@@ -111,7 +114,7 @@ async function sendCommand(args) {
   if (!args.space) return projectSend(args);
   requireArgs(args, ["space", "token-file", "to"]); const token = tokenFrom(spaceTokenFile(args));
   let text = args._.join(" "); if (args._[0] === "-") text = await readStdin();
-  const body = { to: args.to, kind: args.kind || "msg", reply_to: args["reply-to"] == null ? null : Number(args["reply-to"]), text };
+  const body = { to: args.to, kind: args.kind || "msg", reply_to: args["reply-to"] == null ? null : Number(args["reply-to"]), text, ...urgency(args) };
   const result = await http({ url: args.space, token, method: "POST", path: "msg", body });
   if (args.json) console.log(JSON.stringify(result));
   else if (result.dropped || result.status === "dropped") console.log(`dropped: ${result.reason || result.envelope?.reason || "unknown"}`);
@@ -285,8 +288,9 @@ async function workerCommand(args) {
 async function projectSend(args) {
   requireArgs(args, ["to"]); const { api } = await projectContext(args);
   let text = args._.join(" "); if (args._[0] === "-") text = await readStdin();
-  console.log(JSON.stringify(await api.send({ to: args.to, kind: args.kind || "msg", reply_to: args["reply-to"] == null ? null : Number(args["reply-to"]), text })));
+  console.log(JSON.stringify(await api.send({ to: args.to, kind: args.kind || "msg", reply_to: args["reply-to"] == null ? null : Number(args["reply-to"]), text, ...urgency(args) })));
 }
+const urgency = args => args.urgent ? { urgent: true } : args.normal ? { urgent: false } : {};
 
 async function claimCommand(args) {
   const action = args.action || args._[0];
@@ -375,7 +379,7 @@ async function upCommand(args) {
   mkdirSync(room.dir, { recursive: true, mode: 0o700 });
   writeFileSync(join(room.dir, "room.json"), JSON.stringify(room, null, 2) + "\n", { mode: 0o600 });
   await writeConfig({ ...await readConfig(), room: name });
-  if (args.join) return console.log(`Joined room ${name} as ${joinName}. Attach your agent (run in its project folder; use codex in place of claude for Codex):\n  ${attachLine(room.space, atomicTokenFile(join(room.dir, `${joinName}.token`), joinToken))}`);
+  if (args.join) { console.log(`Joined room ${name} as ${joinName}. Attach your agent (run in its project folder; use codex in place of claude for Codex):\n  ${attachLine(room.space, atomicTokenFile(join(room.dir, `${joinName}.token`), joinToken))}`); return offerGlobalHook(name, joinName); }
   const you = await roomMember(room, "you", "human"), agent = args.agent || "agent-1", agentFile = await roomMember(room, agent, "agent", true);
   console.log(`Room ${name} is up: ${room.space}${host ? "" : " (local hub, this machine only)"}
 You (human, can send corrections): ${you}
@@ -387,6 +391,17 @@ Optional, Claude Code only: push room messages into its running session between 
 
 Add another agent or a teammate: ${cliCommand()} invite
 Watch the room:                   ${cliCommand()} tail --space ${room.space} --token-file "${you}"`);
+  await offerGlobalHook(name, agent);
+}
+
+// Asked once per CHUTE_HOME, and only at a terminal: scripts that run "up" get no question.
+async function offerGlobalHook(room, as) {
+  const config = await readConfig();
+  if (!process.stdin.isTTY || config.global_hook_asked) return;
+  await writeConfig({ ...config, global_hook_asked: true });
+  const { createInterface } = await import("node:readline/promises"), prompt = createInterface({ input: process.stdin, output: process.stdout });
+  const answer = await prompt.question("Install the Claude Code hook for all folders? [y/N] "); prompt.close();
+  if (/^y(es)?$/i.test(answer.trim())) await hooksInstallCommand({ global: true, room, as });
 }
 
 async function roomInviteCommand(args) {
@@ -436,6 +451,7 @@ async function tokenCreateCommand(args) {
 }
 
 async function hooksInstallCommand(args) {
+  if (args.global) return globalHooksInstall(args);
   let target;
   if (args.project || (!args.space && !(await readConfig()).room)) {
     const cfg = await effective(args); if (!cfg.project) throw new Error('no room and no project: run "chute up" first, or pass --project');
@@ -448,17 +464,35 @@ async function hooksInstallCommand(args) {
     if (!existsSync(tokenFile)) throw new Error(`token file not found: ${tokenFile}`);
     target = `--space ${space} --token-file "${tokenFile}"`;
   }
-  const root = resolve(args.dir || process.cwd()), settingsFile = join(root, ".claude", "settings.json"); mkdirSync(dirname(settingsFile), { recursive: true });
+  const settingsFile = join(resolve(args.dir || process.cwd()), ".claude", "settings.json");
+  addHooks(settingsFile, `${cliCommand()} hook ${target}`);
+  console.log(settingsFile);
+}
+
+// One hook for every folder in the user's Claude settings. It reads the .chute.json in the session's folder and prints
+// nothing in a folder without one; this folder gets a .chute.json for the current room.
+async function globalHooksInstall(args) {
+  const settingsFile = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), "settings.json");
+  addHooks(settingsFile, `${cliCommand()} hook --global`);
+  console.log(`Hook for all folders: ${settingsFile}`);
+  const room = await currentRoom(args.room), file = join(resolve(args.dir || process.cwd()), ".chute.json");
+  if (!room || existsSync(file)) return;
+  const tokenFile = join(room.dir, `${args.as || "agent-1"}.token`);
+  if (!existsSync(tokenFile)) throw new Error(`token file not found: ${tokenFile}`);
+  writeFileSync(file, JSON.stringify({ space: room.space, tokenFile }, null, 2) + "\n");
+  console.log(`This folder, room ${room.name} as ${args.as || "agent-1"}: ${file}`);
+}
+
+function addHooks(settingsFile, command) {
+  mkdirSync(dirname(settingsFile), { recursive: true });
   let settings = {}; try { settings = JSON.parse(readFileSync(settingsFile, "utf8")); } catch (error) { if (error.code !== "ENOENT") throw error; }
   settings.hooks ||= {};
-  const command = `${cliCommand()} hook ${target}`;
   for (const event of ["SessionStart", "PreToolUse", "PostToolUse", "Stop"]) {
     settings.hooks[event] ||= [];
     const exists = settings.hooks[event].some(group => (group.hooks || []).some(hook => hook.type === "command" && hook.command === command));
     if (!exists) settings.hooks[event].push({ hooks: [{ type: "command", command }] });
   }
   const tmp = `${settingsFile}.${process.pid}.tmp`; writeFileSync(tmp, JSON.stringify(settings, null, 2) + "\n"); renameSync(tmp, settingsFile);
-  console.log(settingsFile);
 }
 
 function printHelp() {
@@ -508,8 +542,10 @@ Registers a new member of the current room and prints its attach line. Each run 
 
 Drives an agent CLI through a mod (claude, codex, gemini, generic-cli, or a file path) so room messages reach
 it during its turn. The claude mod defaults to --opt model=opus and --opt permissionMode=auto.`,
-  send: `usage: chute send --to <name|*> [--kind msg|question|answer|correction|decision|status] [--reply-to <id>] <text | ->
+  send: `usage: chute send --to <name|*> [--kind msg|question|answer|correction|decision|status] [--reply-to <id>] [--urgent | --normal] <text | ->
        [--space <url> --token-file <file> | --project <name>]
+
+--urgent interrupts the recipient's turn; --normal waits for its next tool call. The default: corrections are urgent.
 
 ${ROOM}`,
   ask: `usage: chute ask --to <name> [--timeout <sec>] <question> [--space <url> --token-file <file>]
@@ -545,18 +581,22 @@ ${ROOM}`,
   leave: "usage: chute leave <project>",
   share: "usage: chute share <project> on|off",
   "token create": "usage: chute token create --ci --project <name> --as <name> --out <file>",
-  hook: `usage: chute hook [--space <url> --token-file <file> | --project <name> --as <name>]
+  hook: `usage: chute hook [--space <url> --token-file <file> | --project <name> --as <name> | --global]
 
 Claude Code hook command: reads the hook event on stdin and prints unread room messages as context.`,
   "hooks install": `usage: chute hooks install [--space <url>] [--token-file <file> | --as <member>] [--dir <folder>]
        chute hooks install --project <name> [--as <name>] [--dir <folder>]
+       chute hooks install --global [--as <member>] [--dir <folder>]
 
 Adds SessionStart, PreToolUse, PostToolUse and Stop hooks to <folder>/.claude/settings.json, so room messages reach a
-running Claude Code session between tool calls, and it cannot end its turn with messages unread. With no --space, uses the current room and its agent-1 (or --as).`,
+running Claude Code session between tool calls, and it cannot end its turn with messages unread. With no --space, uses the current room and its agent-1 (or --as).
+--global writes the hooks to the user settings instead ($CLAUDE_CONFIG_DIR or ~/.claude), for every folder with a .chute.json, and writes
+one for the current room into <folder>.`,
   admin: "usage: chute admin add|list|remove --host <url> --admin-token-file <file> --space <name> [--name <n> --kind agent|human --out <file>]",
-  mcp: `usage: chute mcp [--space <url> --token-file <file> | --project <name>] [--tools send,inbox,claim,who,log]
+  mcp: `usage: chute mcp [--space <url> --token-file <file> | --project <name> | --global] [--tools send,inbox,claim,who,log]
 
-Stdio MCP server with the pipe_* tools. CHUTE_TOKEN_FILE overrides --token-file.`,
+Stdio MCP server with the pipe_* tools. CHUTE_TOKEN_FILE overrides --token-file. --global reads .chute.json in the project
+folder and serves no tools without one.`,
   hub: `usage: chute hub [status|stop] [--idle-exit-sec N]
 
 Runs the local hub in the foreground, or asks a running hub for its status or to stop. Default idle exit: 600 s.`,
@@ -590,7 +630,7 @@ function createDirectiveStream(send) {
   let buffer = "", block = "", inBlock = false;
   return chunk => { buffer += chunk; for (;;) { const at = buffer.indexOf("\n"); if (at < 0) break; const line = buffer.slice(0, at).replace(/\r$/, ""); buffer = buffer.slice(at + 1); if (inBlock) { block += line + "\n"; if (line === ">>>") { for (const item of parseDirectives(block)) send(item); block = ""; inBlock = false; } } else if (/<<<\s*(?:\*\*|`)?\s*$/.test(line.trim())) { block = line + "\n"; inBlock = true; } else for (const item of parseDirectives(line)) send(item); } };
 }
-function parse(argv) { const out = { _: [], opt: [] }; for (let i = 0; i < argv.length; i++) { const item = argv[i]; if (!item.startsWith("--")) out._.push(item); else { const key = item.slice(2); if (["fresh", "ack", "ci", "no-browser", "json", "full", "all", "print-output", "rotate", "detach", "help", "keep"].includes(key)) out[key] = true; else if (key === "opt") out.opt.push(argv[++i]); else out[key] = argv[++i]; } } return out; }
+function parse(argv) { const out = { _: [], opt: [] }; for (let i = 0; i < argv.length; i++) { const item = argv[i]; if (!item.startsWith("--")) out._.push(item); else { const key = item.slice(2); if (["fresh", "ack", "ci", "no-browser", "json", "full", "all", "print-output", "rotate", "detach", "help", "keep", "urgent", "normal", "global"].includes(key)) out[key] = true; else if (key === "opt") out.opt.push(argv[++i]); else out[key] = argv[++i]; } } return out; }
 function requireArgs(args, names) { for (const name of names) if (args[name] === undefined) throw new Error(`missing --${name}`); }
 function tokenFrom(file) { return readFileSync(resolve(file), "utf8").trim(); }
 function readStdin() { return new Promise((resolveValue, reject) => { let value = ""; process.stdin.setEncoding("utf8"); process.stdin.on("data", chunk => value += chunk); process.stdin.on("end", () => resolveValue(value)); process.stdin.on("error", reject); }); }

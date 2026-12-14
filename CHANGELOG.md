@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- The sender sets urgency: `urgent` true or false on `pipe_send`, `--urgent` or `--normal` on `chute send`. Without one, corrections and text starting with `URGENT` stay urgent. The worker now stores the flag and returns it in the envelope (before, an explicit `urgent:true` on a plain message was checked and then dropped).
+- Smart interrupt: the `claude` mod no longer interrupts a running tool for an urgent message that does not say stop, cancel, abort or halt; the message waits for the tool to finish. The `codex` mod sends `turn/interrupt` for an urgent stop during a running command. After an interrupt the message starts with a resume line.
+- FYI messages (broadcasts and `progress`, `status` or `ack` that are not urgent) no longer show up between tool calls: the hook gives them at Stop as one digest, `pipe_inbox` lists them as one digest after the rest, and `chute run` holds them while the agent is busy.
+- `hooks install --global` writes the hook to the user settings, merged with other hooks, plus a `.chute.json` for the current room; `up` asks once whether to do this. `chute hook --global` and `chute mcp --global` read `.chute.json` and stay silent without it.
+- The repo is a Claude Code plugin marketplace: `claude plugin marketplace add Frostn1/chute`, then `claude plugin install chute@chute`.
+
 ## 0.1.2 (2026-12-08)
 
 - `hooks install` adds a Stop hook: a Claude Code agent cannot end its turn while room messages are unread, and gets them instead. In the 3-agent benchmark a worker exited 3 s after the lead's change arrived, and the lead waited about 6 minutes; that was 2 of 10 runs.

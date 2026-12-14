@@ -1,0 +1,7 @@
+{
+  "name": "chute",
+  "owner": { "name": "Sean Dahan" },
+  "plugins": [
+    { "name": "chute", "source": "./", "description": "Chute rooms in Claude Code: the pipe_* tools and the room message hook." }
+  ]
+}

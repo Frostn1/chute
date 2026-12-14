@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { spawn } from "node:child_process";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -19,7 +20,7 @@ function flags(argv) {
   for (let i = 0; i < argv.length; i++) {
     if (!argv[i].startsWith("--")) continue;
     const key = argv[i].slice(2);
-    if (key === "no-browser") out[key] = true;
+    if (key === "no-browser" || key === "global") out[key] = true;
     else out[key] = argv[++i];
   }
   return out;
@@ -55,7 +56,15 @@ export async function main(argv = []) {
   const f = flags(argv), env = process.env;
   // CHUTE_TOKEN_FILE beats --token-file: the flag sits in a folder-wide config ("claude mcp add"), the env is
   // per process, so N agents in one folder share that config and each starts with its own token file.
-  const space = f.space || env.CHUTE_SPACE, tokenFile = env.CHUTE_TOKEN_FILE || f["token-file"], project = f.project || env.CHUTE_PROJECT;
+  let space = f.space || env.CHUTE_SPACE, tokenFile = env.CHUTE_TOKEN_FILE || f["token-file"];
+  const project = f.project || env.CHUTE_PROJECT;
+  // --global (the Claude Code plugin): the room comes from the project folder's .chute.json; a folder without one gets
+  // a server with no tools, so it adds nothing to the agent's context.
+  if (f.global && !project && !(space && tokenFile)) {
+    const file = join(env.CLAUDE_PROJECT_DIR || process.cwd(), ".chute.json");
+    try { const value = JSON.parse(await readFile(file, "utf8")); space = value.space; tokenFile ||= resolve(dirname(file), value.tokenFile); }
+    catch { return new McpServer({ name: "chute", version: PKG_VERSION }).connect(new StdioServerTransport()); }
+  }
   const provider = f.provider || env.CHUTE_PROVIDER || "mcp", account = f.account || env.CHUTE_ACCOUNT || "default", tools = f.tools || env.CHUTE_TOOLS || "";
   const presence = env.CHUTE_PRESENCE !== "0", state = { ready: true, code: null }, notes = { value: null, shown: 0 }, claimsShown = new Set();
   let api, info, close = () => {}, startPresence, live = false;

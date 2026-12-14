@@ -4,7 +4,7 @@ const log = value => appendFileSync(process.env.FAKE_LOG, JSON.stringify(value) 
 log({ argv: process.argv.slice(2) });
 let timer = null, queued = [];
 const send = value => process.stdout.write(JSON.stringify(value) + "\n");
-function turn(line) { send({ type: "user", message: line.message }); send({ type: "assistant", message: { content: [{ type: "tool_use", name: "Bash", input: { command: "slow" } }] } }); timer = setTimeout(done, Number(process.env.FAKE_TOOL_MS || 120000)); }
+function turn(line) { send({ type: "user", message: line.message }); send({ type: "assistant", message: { content: [process.env.FAKE_NO_TOOL ? { type: "text", text: "thinking" } : { type: "tool_use", id: "tool-1", name: "Bash", input: { command: "slow" } }] } }); timer = setTimeout(done, Number(process.env.FAKE_TOOL_MS || 120000)); }
 function done() { timer = null; send({ type: "result", subtype: "success" }); const next = queued.shift(); if (next) turn(next); }
 createInterface({ input: process.stdin }).on("line", raw => {
   const line = JSON.parse(raw); log({ ts: Date.now(), line });
