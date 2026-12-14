@@ -89,7 +89,7 @@ test("chute watch tells the room about a write to a claimed file that no hook re
   writeFileSync(path.join(repo, "lib", "free.mjs"), "unclaimed\n");
   mkdirSync(path.join(repo, "node_modules", "lib"), { recursive: true }); writeFileSync(path.join(repo, "node_modules", "lib", "api.mjs"), "ignored\n");
   const fromWatch = async () => (await inbox("agent-1")).filter(item => item.from === "watch");
-  await waitFor(async () => (await fromWatch()).length, 10000, "watch report"); await sleep(1000);
+  await waitFor(async () => (await fromWatch()).length, 10000, "watch report").catch(error => { throw new Error(`${error.message}; chute watch printed: ${out}`); }); await sleep(1000);
   const seen = await fromWatch();
   assert.equal(seen.length, 1);
   assert.equal(seen[0].kind, "status"); assert.equal(seen[0].to, "*");
@@ -100,12 +100,12 @@ test("chute watch tells the room about a write to a claimed file that no hook re
   assert.equal((await fromWatch()).length, 1);
 });
 
-test("the watcher batches, skips folders, hook-reported writes and repeats", async t => {
+for (const native of [true, false]) test(`the watcher batches, skips folders, hook-reported writes and repeats (${native ? "native recursive watch" : "one watch per folder, as on Linux"})`, async t => {
   const dir = await mkdtemp(path.join(process.cwd(), ".tmp-watch-")), markers = path.join(dir, ".markers"); mkdirSync(path.join(dir, "src"), { recursive: true }); mkdirSync(markers);
   t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   const sent = [], claims = [{ id: 7, agent: "codex-1", task: "parser", files: ["src"] }];
   const marker = file => path.join(markers, path.basename(file));
-  const watcher = startWatch({ dir, writeMarker: marker, debounceMs: 200, api: { claims: async () => ({ claims }), send: async body => { sent.push(body); } } });
+  const watcher = startWatch({ dir, native, writeMarker: marker, debounceMs: 200, api: { claims: async () => ({ claims }), send: async body => { sent.push(body); } } });
   t.after(() => watcher.close());
   writeFileSync(path.join(dir, "src", "a.js"), "a"); writeFileSync(path.join(dir, "src", "b.js"), "b"); writeFileSync(path.join(dir, "README.md"), "r");
   await waitFor(() => sent.length, 5000, "report");
@@ -122,4 +122,13 @@ test("the watcher batches, skips folders, hook-reported writes and repeats", asy
   writeFileSync(path.join(dir, "src", "d.js"), "d");
   await waitFor(() => sent.length === 2, 5000, "second report");
   assert.match(sent[1].text, /src\/d\.js \(claimed by codex-1 #7: parser\)$/);
+  // A folder created after the start is watched too, and node_modules never is.
+  mkdirSync(path.join(dir, "node_modules", "src"), { recursive: true }); writeFileSync(path.join(dir, "node_modules", "src", "x.js"), "x");
+  mkdirSync(path.join(dir, "src", "deep")); writeFileSync(path.join(dir, "src", "deep", "e.js"), "e");
+  await waitFor(() => sent.length === 3, 5000, "third report");
+  assert.match(sent[2].text, /: src\/deep\/e\.js \(claimed by codex-1 #7: parser\)$/);
+  writeFileSync(path.join(dir, "src", "deep", "f.js"), "f");
+  await waitFor(() => sent.length === 4, 5000, "fourth report");
+  assert.match(sent[3].text, /: src\/deep\/f\.js /);
+  assert.ok(!sent.some(item => /node_modules/.test(item.text)));
 });
