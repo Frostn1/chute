@@ -72,3 +72,30 @@ test("a final report or a socket gone past the grace period closes the holder's 
   await space.alarm();
   assert.deepEqual((await inbox(carol)).at(-1), ["chute", `claim #${next.id} (bob: work) is released; claim its files now: src/text.js`]);
 });
+
+test("a touched file in another agent's claim tells the holder once; a free one joins the writer's auto claim", async () => {
+  const { space, alice, bob, claim, open } = await room();
+  const held = (await claim(alice, ["src"])).body.claim;
+  const touch = (token, files) => space.fetch(request("/space/test/claim", { method: "POST", token, body: { action: "touched", files } })).then(value);
+  const first = await touch(bob, ["src/app.js"]);
+  assert.deepEqual([first.status, first.body.you, first.body.notified, first.body.held.map(item => item.file), first.body.claimed], [200, "bob", ["alice"], ["src/app.js"], []]);
+  assert.deepEqual((await touch(bob, ["./src/app.js"])).body.notified, []);
+  const inbox = async token => (await value(await space.fetch(request("/space/test/inbox", { token })))).body.messages;
+  assert.deepEqual((await inbox(alice)).map(item => [item.from, item.urgent ?? false, item.text]), [["bob", false, `bob edited src/app.js, which is in your claim #${held.id} (work), without claiming it. Re-read the file before you write it again, and sort it out with bob.`]]);
+  assert.deepEqual((await touch(bob, ["lib/a.js"])).body.claimed, ["lib/a.js"]);
+  await touch(bob, ["lib\\b.js", "lib/a.js"]);
+  assert.deepEqual((await open()).map(item => [item.agent, item.task, item.files]), [["alice", "work", ["src"]], ["bob", "edits outside a claim", ["lib/a.js", "lib/b.js"]]]);
+  assert.deepEqual((await touch(alice, ["src/x.js"])).body, { you: "alice", held: [], notified: [], claimed: [] });
+  assert.equal((await touch(bob, [])).status, 400);
+});
+
+test("a changed briefing is urgent when the sender may interrupt the holder, normal otherwise", async () => {
+  const { space, alice, bob, claim } = await room();
+  const human = (await value(await space.fetch(request("/admin/space/test/members", { method: "POST", admin: true, body: { name: "sean", kind: "human" } })))).body.token;
+  await claim(alice, ["src/api.js"]);
+  const changed = async (token, note) => (await value(await space.fetch(request("/space/test/claim", { method: "POST", token, body: { action: "changed", files: ["src"], note } })))).body;
+  assert.deepEqual(await changed(human, "from a human"), { briefed: ["alice"], urgent: ["alice"], message: "briefed alice (urgent)" });
+  assert.deepEqual(await changed(bob, "from a peer"), { briefed: ["alice"], urgent: [], message: "briefed alice (normal: you can't interrupt it)" });
+  const inbox = (await value(await space.fetch(request("/space/test/inbox", { token: alice })))).body.messages;
+  assert.deepEqual(inbox.map(item => [item.from, item.urgent]), [["sean", true], ["bob", false]]);
+});

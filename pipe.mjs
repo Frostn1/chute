@@ -37,6 +37,7 @@ export async function main(argv) {
   if (command === "login") return loginCommand(parse(argv));
   if (command === "join") return joinCommand(parse(argv));
   if (command === "up") return upCommand(parse(argv));
+  if (command === "watch") return watchCommand(parse(argv));
   if (command === "invite") { const args = parse(argv); return args._[0] || args.project ? inviteCommand(args) : roomInviteCommand(args); }
   if (command === "projects") return projectsCommand(parse(argv));
   if (command === "members") return membersCommand(parse(argv));
@@ -391,7 +392,38 @@ Optional, Claude Code only: push room messages into its running session between 
 
 Add another agent or a teammate: ${cliCommand()} invite
 Watch the room:                   ${cliCommand()} tail --space ${room.space} --token-file "${you}"`);
+  if (!args["no-watch"] && process.env.CHUTE_NO_WATCH !== "1") console.log(await startWatcher(room, resolve(args.dir || process.cwd())));
   await offerGlobalHook(name, agent);
+}
+
+// The repo the room's agents work in: the nearest folder above dir with a .git, else dir.
+function repoRoot(dir) { for (let at = dir; ; at = dirname(at)) { if (existsSync(join(at, ".git"))) return at; if (dirname(at) === at) return dir; } }
+// "up" starts one detached "chute watch" per room, replacing the one an earlier "up" started.
+async function startWatcher(room, dir) {
+  await roomMember(room, "watch", "agent");
+  const root = repoRoot(dir), cli = process.env.CHUTE_LAUNCHER || fileURLToPath(import.meta.url), env = { ...process.env }; delete env.CHUTE_NO_MAIN;
+  const child = spawn(process.execPath, [cli, "watch", "--room", room.name, "--dir", root], { cwd: root, detached: true, stdio: "ignore", windowsHide: true, env }); child.on("error", () => {}); child.unref();
+  writeFileSync(join(room.dir, "watch.pid"), String(child.pid));
+  return `Watching ${root} for edits to claimed files by agents without the Claude Code hook (Codex, Gemini, editors); --no-watch turns it off.`;
+}
+
+async function watchCommand(args) {
+  const room = await currentRoom(args.room); if (!room) throw new Error("no room: run chute up first");
+  const tokenFile = join(room.dir, "watch.token"); if (!existsSync(tokenFile)) await roomMember(room, "watch", "agent");
+  const { spaceApi } = await import("./lib/bus.mjs"), { startWatch } = await import("./lib/watch.mjs"), { writeMarker } = await import("./hooks/pipe-hook.mjs");
+  const dir = repoRoot(resolve(args.dir || process.cwd())), space = spaceApi({ url: room.space, token: tokenFrom(tokenFile) }), local = room.space.startsWith("local:");
+  const { hubSocketPath } = await import("./lib/hub-client.mjs"), net = await import("node:net");
+  const hubUp = () => new Promise(done => { const socket = net.createConnection(hubSocketPath()); socket.once("connect", () => { socket.destroy(); done(true); }); socket.once("error", () => done(false)); });
+  // In a local room, never start the hub just to look: with no hub there are no agents and no open claims to tell.
+  const api = { claims: async () => !local || await hubUp() ? space.claims() : { claims: [] }, send: body => space.send(body) };
+  const watcher = startWatch({ dir, api, writeMarker, debounceMs: Number(args["debounce-ms"] || 1500), onReport: text => console.log(text), onError: error => console.error(`watch: ${error.message}`) });
+  console.log(`watching ${dir} for room ${room.name}`);
+  // It ends when a later "up" started another watcher for the room (watch.pid names it), and in a local room with its hub:
+  // no hub, no agents to tell. The hub exits 10 idle minutes after the last agent leaves.
+  const pidFile = join(room.dir, "watch.pid"), mine = () => { try { return readFileSync(pidFile, "utf8").trim() === String(process.pid); } catch { return false; } };
+  writeFileSync(pidFile, String(process.pid));
+  let misses = 0;
+  const check = setInterval(async () => { misses = local && !await hubUp() ? misses + 1 : 0; if (!mine() || misses >= 2) { clearInterval(check); watcher.close(); } }, Number(process.env.CHUTE_WATCH_CHECK_MS || 15000));
 }
 
 // Asked once per CHUTE_HOME, and only at a terminal: scripts that run "up" get no question.
@@ -502,8 +534,9 @@ Connects coding agents (Claude Code, Codex, Gemini, any CLI or MCP client) and t
 running them in a shared room: messages, questions, corrections, presence, work claims.
 
 Try it:      demo                      two scripted clients talk through a local hub, offline
-Rooms:       up [--room <name>] [--agent <name>] [--host <url> --admin-token-file <f>]
+Rooms:       up [--room <name>] [--agent <name>] [--host <url> --admin-token-file <f>] [--no-watch]
                                        create a room (local hub by default) and print how to attach an agent
+             watch                     report writes to claimed files no hook reported (up starts it)
              invite [--name <name>]    add an agent or teammate and print its one-line join command
              up --join <url>#<name>:<token>   join a teammate's room with the line invite printed
 Agents:      mcp                       stdio MCP server (--space <url> --token-file <f>, or --project)
@@ -528,11 +561,16 @@ const COMMAND_HELP = {
   demo: `usage: chute demo [--keep]
 
 Two scripted clients exchange messages through a private local hub, offline, then exit.`,
-  up: `usage: chute up [--room <name>] [--agent <name>] [--host <url> --admin-token-file <file>]
+  up: `usage: chute up [--room <name>] [--agent <name>] [--host <url> --admin-token-file <file>] [--dir <folder>] [--no-watch]
        chute up --join <space-url>#<name>:<token>
 
 Creates a room (default "team") on the local hub, or on your worker with --host, registers you and a first
-agent, and prints the lines that attach the agent. The local hub runs detached and exits after 10 idle minutes.`,
+agent, and prints the lines that attach the agent. The local hub runs detached and exits after 10 idle minutes.
+It also starts "chute watch" on the repo around --dir (default: this folder) unless --no-watch is given.`,
+  watch: `usage: chute watch [--room <name>] [--dir <folder>] [--debounce-ms N]
+
+Watches the repo for writes to claimed files that no Claude Code hook reported (Codex, Gemini, editors) and sends
+the room one status per batch. It cannot tell who wrote a file. "up" starts it in the background.`,
   invite: `usage: chute invite [--name <name>] [--kind human] [--room <name>]
        chute invite <project> [--ttl-hours N] [--uses N]
 
@@ -630,7 +668,7 @@ function createDirectiveStream(send) {
   let buffer = "", block = "", inBlock = false;
   return chunk => { buffer += chunk; for (;;) { const at = buffer.indexOf("\n"); if (at < 0) break; const line = buffer.slice(0, at).replace(/\r$/, ""); buffer = buffer.slice(at + 1); if (inBlock) { block += line + "\n"; if (line === ">>>") { for (const item of parseDirectives(block)) send(item); block = ""; inBlock = false; } } else if (/<<<\s*(?:\*\*|`)?\s*$/.test(line.trim())) { block = line + "\n"; inBlock = true; } else for (const item of parseDirectives(line)) send(item); } };
 }
-function parse(argv) { const out = { _: [], opt: [] }; for (let i = 0; i < argv.length; i++) { const item = argv[i]; if (!item.startsWith("--")) out._.push(item); else { const key = item.slice(2); if (["fresh", "ack", "ci", "no-browser", "json", "full", "all", "print-output", "rotate", "detach", "help", "keep", "urgent", "normal", "global"].includes(key)) out[key] = true; else if (key === "opt") out.opt.push(argv[++i]); else out[key] = argv[++i]; } } return out; }
+function parse(argv) { const out = { _: [], opt: [] }; for (let i = 0; i < argv.length; i++) { const item = argv[i]; if (!item.startsWith("--")) out._.push(item); else { const key = item.slice(2); if (["fresh", "ack", "ci", "no-browser", "json", "full", "all", "print-output", "rotate", "detach", "help", "keep", "urgent", "normal", "global", "no-watch"].includes(key)) out[key] = true; else if (key === "opt") out.opt.push(argv[++i]); else out[key] = argv[++i]; } } return out; }
 function requireArgs(args, names) { for (const name of names) if (args[name] === undefined) throw new Error(`missing --${name}`); }
 function tokenFrom(file) { return readFileSync(resolve(file), "utf8").trim(); }
 function readStdin() { return new Promise((resolveValue, reject) => { let value = ""; process.stdin.setEncoding("utf8"); process.stdin.on("data", chunk => value += chunk); process.stdin.on("end", () => resolveValue(value)); process.stdin.on("error", reject); }); }

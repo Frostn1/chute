@@ -1,0 +1,255 @@
+{
+ "description": "2 headless claude -p --model opus agents in one repo, a local Chute room, the chute hook installed. agent-2 writes tests for total(items, taxRate); once it holds a claim agent-1 changes the signature to total(items, { taxRate, discount }) and sends a changed briefing. Script: bench/signature-change.mjs (2026-12-14, Windows 11, Claude Code 2.1.346). Agent output text omitted.",
+ "runs": [
+  {
+   "index": 1,
+   "wall_sec": 54.389,
+   "agent2_claimed_sec": 3.284,
+   "briefing": {
+    "urgent": true,
+    "sent_sec": 16.525,
+    "text": "changed [src/price.js, test/price.test.js]: total() signature changed: was total(items, taxRate); now total(items, { taxRate = 0, discount = 0 } = {}). taxRate must be passed in the options object (e.g. total(items, { taxRate: 0.2 })) — a bare number as 2nd arg is now ignored (treated as no tax). Ne"
+   },
+   "delivered": {
+    "event": "PreToolUse",
+    "sec": 19.964,
+    "afterSendSec": 3.439,
+    "midTask": true,
+    "agent2ToolCallsAfter": 7,
+    "agent2EditsAfter": 1
+   },
+   "agent2_end_sec": 54.389,
+   "check": {
+    "testsPass": true,
+    "testCases": 22,
+    "oldCalls": 2,
+    "newCalls": 12,
+    "coversDiscount": true,
+    "newSignature": true,
+    "failOnOld": true,
+    "ok": true
+   },
+   "other_messages": [
+    "agent-2->agent-1 status: Done: test/price.test.js has 22 tests for total(items, { taxRate, discount }), written against your new signature. They "
+   ],
+   "agents": [
+    {
+     "name": "agent-1",
+     "exit": 0,
+     "sec": 28.426,
+     "turns": 11,
+     "cost_usd": 0.1460747,
+     "subtype": "success"
+    },
+    {
+     "name": "agent-2",
+     "exit": 0,
+     "sec": 54.389,
+     "turns": 13,
+     "cost_usd": 0.26081699999999997,
+     "subtype": "success"
+    }
+   ]
+  },
+  {
+   "index": 2,
+   "wall_sec": 48.176,
+   "agent2_claimed_sec": 4.377,
+   "briefing": {
+    "urgent": true,
+    "sent_sec": 19.384,
+    "text": "changed [src/price.js, test/price.test.js]: total() signature changed: total(items, taxRate) -> total(items, { taxRate = 0, discount = 0 } = {}). taxRate is now an option property, not a positional number — calls like total(items, 0.2) must become total(items, { taxRate: 0.2 }) (a bare number is now"
+   },
+   "delivered": {
+    "event": "PreToolUse",
+    "sec": 20.739,
+    "afterSendSec": 1.355,
+    "midTask": true,
+    "agent2ToolCallsAfter": 5,
+    "agent2EditsAfter": 1
+   },
+   "agent2_end_sec": 48.176,
+   "check": {
+    "testsPass": true,
+    "testCases": 20,
+    "oldCalls": 1,
+    "newCalls": 11,
+    "coversDiscount": true,
+    "newSignature": true,
+    "failOnOld": true,
+    "ok": true
+   },
+   "other_messages": [
+    "agent-2->agent-1 status: Done: test/price.test.js has 20 tests for total(), written against your new signature total(items, { taxRate, discount }"
+   ],
+   "agents": [
+    {
+     "name": "agent-1",
+     "exit": 0,
+     "sec": 22.104,
+     "turns": 8,
+     "cost_usd": 0.1199239,
+     "subtype": "success"
+    },
+    {
+     "name": "agent-2",
+     "exit": 0,
+     "sec": 48.176,
+     "turns": 14,
+     "cost_usd": 0.2410849,
+     "subtype": "success"
+    }
+   ]
+  },
+  {
+   "index": 3,
+   "wall_sec": 51.507,
+   "agent2_claimed_sec": 3.312,
+   "briefing": {
+    "urgent": true,
+    "sent_sec": 17.269,
+    "text": "changed [src/price.js, test/price.test.js]: total() signature changed: was total(items, taxRate), now total(items, { taxRate = 0, discount = 0 } = {}). taxRate moves into an options object (positional number no longer works — total(items, 0.2) now ignores the tax). New discount: fraction off the sub"
+   },
+   "delivered": {
+    "event": "PreToolUse",
+    "sec": 20.752,
+    "afterSendSec": 3.483,
+    "midTask": true,
+    "agent2ToolCallsAfter": 7,
+    "agent2EditsAfter": 1
+   },
+   "agent2_end_sec": 51.507,
+   "check": {
+    "testsPass": true,
+    "testCases": 19,
+    "oldCalls": 0,
+    "newCalls": 13,
+    "coversDiscount": true,
+    "newSignature": true,
+    "failOnOld": true,
+    "ok": true
+   },
+   "other_messages": [
+    "agent-2->agent-1 status: Done: test/price.test.js has 19 tests for total(), all written for the new total(items, { taxRate, discount }) signature"
+   ],
+   "agents": [
+    {
+     "name": "agent-1",
+     "exit": 0,
+     "sec": 19.154,
+     "turns": 7,
+     "cost_usd": 0.1015605,
+     "subtype": "success"
+    },
+    {
+     "name": "agent-2",
+     "exit": 0,
+     "sec": 51.507,
+     "turns": 13,
+     "cost_usd": 0.2558844,
+     "subtype": "success"
+    }
+   ]
+  },
+  {
+   "index": 4,
+   "wall_sec": 45.503,
+   "agent2_claimed_sec": 3.303,
+   "briefing": {
+    "urgent": true,
+    "sent_sec": 14.964,
+    "text": "changed [src/price.js, test/price.test.js]: total() signature changed: was total(items, taxRate), now total(items, { taxRate = 0, discount = 0 } = {}). Calls passing a bare number as the 2nd arg (e.g. total(items, 0.2)) no longer apply tax — use total(items, { taxRate: 0.2 }). New: discount is a fra"
+   },
+   "delivered": {
+    "event": "PreToolUse",
+    "sec": 17.46,
+    "afterSendSec": 2.496,
+    "midTask": true,
+    "agent2ToolCallsAfter": 6,
+    "agent2EditsAfter": 1
+   },
+   "agent2_end_sec": 45.503,
+   "check": {
+    "testsPass": true,
+    "testCases": 21,
+    "oldCalls": 1,
+    "newCalls": 14,
+    "coversDiscount": true,
+    "newSignature": true,
+    "failOnOld": true,
+    "ok": true
+   },
+   "other_messages": [
+    "agent-2->agent-1 status: Done: test/price.test.js has 21 tests for total() using the new total(items, { taxRate, discount }) signature. They cove"
+   ],
+   "agents": [
+    {
+     "name": "agent-1",
+     "exit": 0,
+     "sec": 18.428,
+     "turns": 7,
+     "cost_usd": 0.10779650000000002,
+     "subtype": "success"
+    },
+    {
+     "name": "agent-2",
+     "exit": 0,
+     "sec": 45.503,
+     "turns": 12,
+     "cost_usd": 0.229217,
+     "subtype": "success"
+    }
+   ]
+  },
+  {
+   "index": 5,
+   "wall_sec": 46.849,
+   "agent2_claimed_sec": 3.3,
+   "briefing": {
+    "urgent": true,
+    "sent_sec": 14.751,
+    "text": "changed [src/price.js, test/price.test.js]: total() signature changed: was total(items, taxRate), now total(items, { taxRate = 0, discount = 0 } = {}). Pass tax as an option: total(items, { taxRate: 0.2 }) — a positional number like total(items, 0.2) is now ignored (treated as no tax). New: discount"
+   },
+   "delivered": {
+    "event": "PreToolUse",
+    "sec": 17.202,
+    "afterSendSec": 2.451,
+    "midTask": true,
+    "agent2ToolCallsAfter": 7,
+    "agent2EditsAfter": 1
+   },
+   "agent2_end_sec": 46.849,
+   "check": {
+    "testsPass": true,
+    "testCases": 21,
+    "oldCalls": 1,
+    "newCalls": 11,
+    "coversDiscount": true,
+    "newSignature": true,
+    "failOnOld": true,
+    "ok": true
+   },
+   "other_messages": [
+    "agent-2->agent-1 status: Done: test/price.test.js now has 21 tests written against the new total(items, { taxRate, discount }) signature. They co"
+   ],
+   "agents": [
+    {
+     "name": "agent-1",
+     "exit": 0,
+     "sec": 17.767,
+     "turns": 7,
+     "cost_usd": 0.1073663,
+     "subtype": "success"
+    },
+    {
+     "name": "agent-2",
+     "exit": 0,
+     "sec": 46.849,
+     "turns": 13,
+     "cost_usd": 0.24249740000000003,
+     "subtype": "success"
+    }
+   ]
+  }
+ ]
+}

@@ -1,4 +1,4 @@
-import { briefings, claimConflicts, claimRefused, computeHop, interruptDenied, isPleasantry, isUrgent, mayInterrupt, rateCheck } from "../../lib/guard.mjs";
+import { AUTO_TASK, TOUCH_NOTICE_MS, briefedLine, briefings, claimConflicts, claimRefused, computeHop, touchedNotice, touchedPlan, interruptDenied, isPleasantry, isUrgent, mayInterrupt, rateCheck } from "../../lib/guard.mjs";
 import { catchupSummary, decisionSummary } from "../../lib/format.mjs";
 import { protocolToken } from "./tokens.js";
 import { viewPage } from "./view.js";
@@ -526,13 +526,30 @@ export class Space {
     try { body = await request.json(); } catch { return json({ error: "invalid JSON" }, 400); }
     const action = body?.action;
     if (!action) return json(this.claimList());
-    if (!["claim", "heartbeat", "done", "release", "changed"].includes(action)) return json({ error: "invalid action" }, 400);
+    if (!["claim", "heartbeat", "done", "release", "changed", "touched"].includes(action)) return json({ error: "invalid action" }, 400);
     const sql = this.ctx.storage.sql, now = Date.now();
     if (action === "changed") {
       if (!Array.isArray(body.files) || !body.files.length || body.files.some(file => typeof file !== "string") || typeof body.note !== "string" || !body.note.trim()) return json({ error: "changed needs files and a note" }, 400);
-      const claims = sql.exec("SELECT id,agent,task,files FROM claims WHERE agent<>? AND (status='open' OR closed>?)", member.name, now - 86_400_000).toArray().map(row => ({ ...row, files: this.parseJson(row.files, []) })), briefed = [];
-      for (const message of briefings(body.files.slice(0, 100).map(file => file.slice(0, 300)), body.note.trim().slice(0, 500), claims)) if ((await this.store(member, message, space, clientIp(request))).envelope) briefed.push(message.to);
-      return json({ briefed, message: briefed.length ? `briefed ${briefed.join(", ")}` : "no other claim covers those files" });
+      const claims = sql.exec("SELECT id,agent,task,files FROM claims WHERE agent<>? AND (status='open' OR closed>?)", member.name, now - 86_400_000).toArray().map(row => ({ ...row, files: this.parseJson(row.files, []) })), sent = [];
+      for (const message of briefings(body.files.slice(0, 100).map(file => file.slice(0, 300)), body.note.trim().slice(0, 500), claims, to => mayInterrupt(member, to))) if ((await this.store(member, message, space, clientIp(request))).envelope) sent.push(message);
+      return json({ briefed: sent.map(m => m.to), urgent: sent.filter(m => m.urgent).map(m => m.to), message: briefedLine(sent) });
+    }
+    if (action === "touched") {
+      if (!Array.isArray(body.files) || !body.files.length || body.files.some(file => typeof file !== "string")) return json({ error: "touched needs files" }, 400);
+      const plan = touchedPlan(body.files.slice(0, 100).map(file => file.slice(0, 300)), member.name, this.claimList().claims), notified = [];
+      this.touchNotices ||= new Map();
+      for (const { file, holders } of plan.held) for (const held of holders) {
+        const key = `${held.id}|${member.name}`; if (now - (this.touchNotices.get(key) || 0) < TOUCH_NOTICE_MS) continue;
+        this.touchNotices.set(key, now);
+        if ((await this.store(member, { to: held.agent, kind: "msg", urgent: mayInterrupt(member, held.agent), text: touchedNotice(member.name, file, held) }, space, clientIp(request))).envelope) notified.push(held.agent);
+      }
+      let auto = plan.auto;
+      if (plan.free.length) {
+        if (auto) sql.exec("UPDATE claims SET files=?,last_hb=? WHERE id=?", JSON.stringify([...new Set([...auto.files, ...plan.free])].slice(0, 100)), now, auto.id);
+        else { sql.exec("INSERT INTO claims(agent,task,files,status,note,created,last_hb,closed) VALUES(?,?,?,'open',NULL,?,?,NULL)", member.name, AUTO_TASK, JSON.stringify(plan.free), now, now); auto = { id: sql.exec("SELECT last_insert_rowid() AS id").toArray()[0].id }; this.logOnly(member.name, "status", `claimed: ${AUTO_TASK} [${plan.free.join(", ")}]`, `claim:${auto.id}:touched:${now}`); }
+        auto = sql.exec("SELECT * FROM claims WHERE id=?", auto.id).toArray()[0]; auto.files = this.parseJson(auto.files, []);
+      }
+      return json({ you: member.name, held: plan.held, notified, claimed: plan.free, ...(plan.free.length ? { claim: auto } : {}) });
     }
     let claim, statusText;
     if (action === "claim") {

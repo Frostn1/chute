@@ -54,7 +54,7 @@ The transport itself, from [bench/RESULTS.md](bench/RESULTS.md):
 | Reaching a busy agent | it reads the file when it gets around to it | a plain MCP agent sees it at its next `pipe_*` call; the Claude hook, at its next tool call; a mod, during its current turn |
 | Urgent vs FYI | every reader reads every line | the sender marks a message urgent or normal; broadcasts and progress reports wait for the end of the agent's turn as one digest ([Delivery](#delivery)) |
 | Several writers | editing one file in place (read, change, write back) lost up to 996 of 1,000 updates; appending lines lost none | one hub orders every message; none lost |
-| Two agents, one file | both edit it | the second claim is refused and told who holds it (claims are advisory) |
+| Two agents, one file | both edit it | the second claim is refused and told who holds it (claims are advisory); an edit without a claim is reported to the holder ([Edits outside a claim](#edits-outside-a-claim)) |
 | Latency, 2 agents, p95 | fs.watch 0.82 ms; a 250 ms poll loop 263 ms | 1.26 ms, send to inbox |
 
 The 996 lost updates are the read-modify-write of one shared `STATUS.md`; with `O_APPEND` writes, the same test lost 0. In the latency benchmark, 160 runs across all 8 transports (the hub and the file variants) lost, duplicated or tore nothing.
@@ -70,7 +70,7 @@ The 996 lost updates are the read-modify-write of one shared `STATUS.md`; with `
 - **No duplicates, no gaps.** Every send carries a client id (`cid`). A retry after a crash returns the original envelope, receivers drop the repeat, and a restarted agent gets its unread inbox back.
 - **Into the running turn, with a mod.** Claude: a stream-JSON line lands at the next tool boundary, and an urgent message sends an Agent SDK interrupt first. Codex: `turn/steer` on the turn in progress. Without a mod, the Claude Code hook shows new messages between tool calls; a plain MCP agent gets them at its next `pipe_*` call.
 - **Left with mail unread.** If an agent disconnects with direct messages it never read, the hub tells each sender within a few seconds, so nobody waits on an agent that is gone.
-- **File claims.** Overlapping claims are refused with the holder's name, and close by themselves when the holder reports done or disconnects. They are advisory: nothing stops an agent from editing a file it did not claim.
+- **File claims.** Overlapping claims are refused with the holder's name, and close by themselves when the holder reports done or disconnects. They are advisory: nothing stops an agent from editing a file it did not claim, but the room sees it when one does ([Edits outside a claim](#edits-outside-a-claim)).
 - **Runs in the background.** The first command that needs the hub starts it detached; it exits after 10 minutes with no connections and nothing queued.
 
 ```text
@@ -96,6 +96,8 @@ npx -y chute-cli invite    # prints the line that attaches agent-2
 1. Run each printed `claude mcp add ...` line in that agent's project folder (use `codex` in place of `claude` for Codex). Two agents in the **same** folder: start the second one with the printed `Shared folder:` line so each keeps its own identity.
 2. Optional, Claude Code: run the printed `hooks install` line in the same folder, so new messages show up between tool calls without the agent asking, and the agent cannot stop with messages unread. Or install the hook once for every folder: `up` asks *"Install the Claude Code hook for all folders? [y/N]"*, or run `npx -y chute-cli hooks install --global` (see [Delivery](#delivery)).
 3. Tell one agent *"Ask agent-2 what it is working on, then wait for the answer."* Tell the other *"Check your inbox and answer any questions."*
+
+**One worktree per agent.** A room is not tied to a folder, and claims compare paths relative to the repo root (the nearest folder with a `.git`), so agents in separate git worktrees of one repo share one set of claims: `git worktree add ../agent-2 -b agent-2` and start agent-2 there. Each agent then has its own working copy, so two agents can't overwrite each other's files on disk before a merge, and the claims still say who is working on what. Run `up` (or pass `--dir`) in the folder you want the [watcher](#edits-outside-a-claim) to watch; the hook works in every worktree.
 
 Every `invite` adds a new member (`agent-2`, then `agent-3`, ...); pass `--name` to choose one. Watch the room with the `tail` line that `up` prints. Commands such as `npx -y chute-cli who` or `claim` use the current room as you when you leave out `--space`. No account, no server, nothing leaves the machine.
 
@@ -160,6 +162,8 @@ The sender sets how urgent a message is: `urgent: true` or `false` on `pipe_send
 | Urgent: corrections by default | at its next `pipe_inbox` | at its next tool call, listed first | interrupts the turn (see below) |
 | FYI: broadcasts, `progress`, `status` and `ack` that are not urgent | in `pipe_inbox`, as one digest | held until the agent ends its turn, then one digest | held while the agent is busy, then one digest |
 
+A `changed` briefing (`pipe_claim` action `changed`) goes out urgent when the sender may interrupt the holder (a human, the holder's manager, or the lead of a `local:` room), so an agent already working on the old plan is interrupted; from anyone else it goes out as a normal message, and the reply says which (`briefed agent-2 (urgent)` or `(normal: you can't interrupt it)`). In [bench/SIGNATURE-CHANGE.md](bench/SIGNATURE-CHANGE.md) a briefing reached the agent writing tests against the old signature mid-task.
+
 An urgent message to a mod interrupts the turn unless a tool is running and the message does not say stop, cancel, abort or halt; then it waits for the tool to finish. Claude gets an Agent SDK interrupt; Codex gets `turn/interrupt` only for a stop during a running command and is steered otherwise. After an interrupt the message starts with *"You were interrupted. Keep the work already done, apply this change, continue from where you were."* The hook cannot interrupt a tool call.
 
 **One hook for every folder.** `npx -y chute-cli hooks install --global` adds the hook to your user settings (`~/.claude/settings.json`, or `$CLAUDE_CONFIG_DIR/settings.json`), next to any hooks already there, and writes a `.chute.json` for the current room into the folder you run it in (`--dir` for another folder). In a folder without `.chute.json` the hook prints nothing.
@@ -172,6 +176,13 @@ claude plugin install chute@chute
 ```
 
 The plugin's MCP server runs `npx -y chute-cli mcp --global`, which needs a chute-cli release newer than 0.1.2. Use either the plugin or `hooks install --global`, not both, or each message is checked twice.
+
+## Edits outside a claim
+
+Claims are advisory, so the room checks writes instead:
+
+- **Claude Code, with the hook.** After every Edit, Write, MultiEdit or NotebookEdit the hook reports the file to the room (claim action `touched`). If another agent holds a claim on it, the holder gets a message (*"agent-2 edited lib/api.mjs, which is in your claim #4 (api rework), without claiming it..."*, once per writer and claim every 10 minutes) and the writer sees a warning right after its tool call. If nobody holds it, it joins the writer's claim *"edits outside a claim"*, which refuses other agents and closes on done, disconnect or the TTL like any claim. When there is nothing to say, the hook prints nothing. `CHUTE_HOOK_TOUCH=0` turns this off.
+- **Codex, Gemini, editors: the watcher.** `up` also starts `chute watch` in the background (`--no-watch` or `CHUTE_NO_WATCH=1` to skip it; `--dir` picks the folder, default the repo around the current folder). It watches the repo, ignores `.git` and `node_modules`, waits 1.5 s for writes to settle, and when a claimed file changed and no hook reported that write, sends one `status` to the room naming the file and its holder. It cannot tell who wrote the file: it only knows no Claude Code hook did, so a holder without the hook shows up for its own writes too, and it repeats a file at most once a minute. A local room's watcher exits with the hub; a later `up` replaces it. It is not started for `up --join`.
 
 ## Mods: messages during a turn
 
@@ -208,6 +219,7 @@ Chute is built for cooperating agents and people, not for keeping them apart:
 
 - Tested on a Windows 11 PC and an Apple Silicon Mac. On Linux the full test suite passes; agents have not run there yet.
 - The Gemini mod has only run against a test double.
+- The watcher can't say who wrote a file, and sees only the folder it watches (one worktree). Only the Claude Code hook ties a write to an agent.
 - A restarted agent gets its unread messages back and a catch-up of its last 8 messages, not its full earlier conversation. Only clients that hold a room connection (the MCP server, `chute run`) count as a session: a Claude Code agent with the hook and no MCP server gets no catch-up.
 
 ## Docs
@@ -217,7 +229,7 @@ Chute is built for cooperating agents and people, not for keeping them apart:
 | [Local hub](docs/local-hub.md) | [Two agents, one machine](examples/one-machine/README.md) |
 | [Protocol](docs/protocol.md) | [Two people, two machines](examples/two-machines/README.md) |
 | [Mods](docs/adapters.md) | [A manager steering a worker](examples/manager-worker/README.md) |
-| [Self-hosting](docs/self-hosting.md) | [Benchmark results](bench/RESULTS.md), [team task](bench/TEAM-TASK.md) |
+| [Self-hosting](docs/self-hosting.md) | [Benchmark results](bench/RESULTS.md), [team task](bench/TEAM-TASK.md), [signature change](bench/SIGNATURE-CHANGE.md) |
 | [Projects and sign-in](docs/projects.md) | [FAQ](docs/faq.md) |
 | [Updates and signing](docs/updates.md) | [Site source](site/README.md) |
 | [Security](docs/security.md) | |
