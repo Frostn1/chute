@@ -8,7 +8,7 @@ Chute is for cooperating agents and people. Its threat model, plainly:
 
 - **Same user.** On one machine, the hub, its database (`~/.chute/hub/hub.db`), its key and every member's token file live under `~/.chute` with mode 0600. They keep other users out. Anything running as you (every agent you start, every tool it runs) can read them and act as any member of your rooms.
 - **Rooms are fully visible to their members.** Every member can read the room log, see who is online, and message anyone in it.
-- **Claims are advisory.** A claim tells other agents who is working on which files. It does not lock anything; an agent that ignores it can still edit the file.
+- **Claims are advisory.** A claim tells other agents who is working on which files. It does not lock anything; an agent that ignores it can still edit the file. The Claude Code hook and the `chute watch` watcher report such edits to the holder or the room after the fact (README, "Edits outside a claim"); they do not stop them.
 - **Agents are not trusted** (below): a member's messages are only as safe as that member.
 
 ## What a token can do

@@ -1,10 +1,34 @@
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { appendFile, mkdir, readFile, stat, writeFile } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { spaceApi } from "../lib/bus.mjs";
 import { pipeHome, readConfig } from "../lib/creds.mjs";
 import { formatBatch, isHeld, isUrgent } from "../lib/format.mjs";
 import { projectApi } from "../lib/project.mjs";
+
+const EDIT_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
+// Claims hold repo-relative paths: the nearest folder above the file with a .git (a folder, or a file in a worktree),
+// else the session folder.
+export function repoPath(file, cwd) {
+  file = resolve(cwd || process.cwd(), file);
+  let root = null; for (let dir = dirname(file); ; dir = dirname(dir)) { if (existsSync(join(dir, ".git"))) { root = dir; break; } if (dirname(dir) === dir) break; }
+  const rel = relative(root || resolve(cwd || process.cwd()), file);
+  return !rel || rel.startsWith("..") || isAbsolute(rel) ? null : rel.replace(/\\/g, "/");
+}
+// "chute watch" skips writes the hook already reported: one empty file per written path, its mtime the time of the write.
+export const writeMarker = file => join(pipeHome(), "writes", createHash("sha256").update(process.platform === "win32" ? resolve(file).toLowerCase() : resolve(file)).digest("hex").slice(0, 32));
+
+// After an Edit/Write/MultiEdit: report the file to the room. Another agent's claim on it: the holder is told and the
+// writer gets the returned warning. No claim: the writer claims it. Nothing to say: "".
+async function touched(api, input) {
+  const file = input.tool_input?.file_path || input.tool_input?.notebook_path; if (!file) return "";
+  const absolute = resolve(input.cwd || process.cwd(), file), rel = repoPath(absolute, input.cwd); if (!rel) return "";
+  await mkdir(join(pipeHome(), "writes"), { recursive: true }).then(() => writeFile(writeMarker(absolute), "")).catch(() => {});
+  const result = await api.claim({ action: "touched", files: [rel] });
+  if (!result.held?.length) return "";
+  return result.held.map(({ file: path, holders }) => `Chute: you edited ${path} without a claim, and it is claimed by ${holders.map(c => `${c.agent} (#${c.id}: ${c.task})`).join(", ")}. ${result.notified?.length ? `${result.notified.join(", ")} ${result.notified.length > 1 ? "have" : "has"} been told. ` : ""}Do not edit it again until you have agreed it with them (pipe_send), or undo your change.`).join("\n");
+}
 
 // Claude Code hook (SessionStart, PreToolUse, PostToolUse, Stop): injects unread room messages, urgent first.
 // On Stop it blocks the agent from ending its turn while messages are unread: in the bench a worker exited
@@ -37,9 +61,11 @@ export async function runHook(args) {
       if (!project || !host) return;
       api = projectApi({ host, project, as }); room = project; key = `${host}|${project}|${as}`;
     }
+    const notice = event === "PostToolUse" && EDIT_TOOLS.has(input.tool_name) && env.CHUTE_HOOK_TOUCH !== "0" ? await touched(api, input).catch(() => "") : "";
+    const emit = additionalContext => process.stdout.write(JSON.stringify(event === "Stop" ? { decision: "block", reason: additionalContext } : { hookSpecificOutput: { hookEventName: event, additionalContext } }));
     // Hooks fire before and after every tool call: after an empty check, skip the hub for a few seconds.
     const stamp = join(pipeHome(), "hook", createHash("sha256").update(key).digest("hex").slice(0, 32)), throttleMs = Number(env.CHUTE_HOOK_THROTTLE_MS ?? 3000);
-    if (event !== "SessionStart" && event !== "Stop" && Date.now() - await stat(stamp).then(info => info.mtimeMs, () => 0) < throttleMs) return;
+    if (event !== "SessionStart" && event !== "Stop" && Date.now() - await stat(stamp).then(info => info.mtimeMs, () => 0) < throttleMs) { if (notice) emit(notice); return; }
     const { messages: unread = [] } = await api.inbox();
     const messages = event === "PreToolUse" || event === "PostToolUse" ? unread.filter(message => !isHeld(message)) : unread;
     if (!messages.length) await mkdir(dirname(stamp), { recursive: true }).then(() => writeFile(stamp, ""));
@@ -51,13 +77,13 @@ export async function runHook(args) {
     const ordered = messages.map((message, order) => ({ message, order, urgent: isUrgent(message) })).sort((a, b) => Number(b.urgent) - Number(a.urgent) || Number(isHeld(a.message)) - Number(isHeld(b.message)) || a.order - b.order);
     const header = "New Chute messages for you. Answer every question sent to you or to all with pipe_send before you end your turn, obey corrections, then continue your task:";
     let kept = [...ordered], dropped = 0;
-    const build = () => [intro, kept.length ? header : null, dropped ? `[${dropped} older message(s) omitted to stay under the context limit.]` : null, formatBatch(kept.map(item => item.message))].filter(Boolean).join("\n\n");
+    const build = () => [notice, intro, kept.length ? header : null, dropped ? `[${dropped} older message(s) omitted to stay under the context limit.]` : null, formatBatch(kept.map(item => item.message))].filter(Boolean).join("\n\n");
     while (kept.length > 1 && build().length > 8999) { const at = kept.findIndex(item => !item.urgent); kept.splice(at >= 0 ? at : kept.length - 1, 1); dropped++; }
-    if (!intro && !kept.length) return;
+    if (!notice && !intro && !kept.length) return;
     let additionalContext = build(); if (additionalContext.length > 8999) additionalContext = additionalContext.slice(0, 8998) + "…";
     const ids = kept.map(item => item.message.id);
     if (ids.length && env.CHUTE_HOOK_ACK !== "0") await api.ack(ids);
     if (env.CHUTE_HOOK_LOG) await appendFile(env.CHUTE_HOOK_LOG, JSON.stringify({ ts: Date.now(), event, ids }) + "\n");
-    process.stdout.write(JSON.stringify(event === "Stop" ? { decision: "block", reason: additionalContext } : { hookSpecificOutput: { hookEventName: event, additionalContext } }));
+    emit(additionalContext);
   } catch { /* fail open */ }
 }
