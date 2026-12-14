@@ -1,12 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.1.3 (2026-12-14)
 
 - Edits outside a claim: after each Edit, Write, MultiEdit or NotebookEdit the Claude Code hook reports the file (claim action `touched`). A file in another agent's claim tells that holder and warns the writer; a file in no claim joins the writer's "edits outside a claim" claim. Nothing is printed when there is nothing to report.
 - `up` starts `chute watch` (`--no-watch` to skip): it reports writes to claimed files that no hook reported, for Codex, Gemini and editors, as a room `status`. It can't name the writer.
 - `changed` briefings are urgent when the sender may interrupt the holder, and say so when it may not (`urgent` in the reply).
 - `bench/signature-change.mjs`: one agent changes a function signature while another writes tests against the old one.
-
 - The sender sets urgency: `urgent` true or false on `pipe_send`, `--urgent` or `--normal` on `chute send`. Without one, corrections and text starting with `URGENT` stay urgent. The worker now stores the flag and returns it in the envelope (before, an explicit `urgent:true` on a plain message was checked and then dropped).
 - Smart interrupt: the `claude` mod no longer interrupts a running tool for an urgent message that does not say stop, cancel, abort or halt; the message waits for the tool to finish. The `codex` mod sends `turn/interrupt` for an urgent stop during a running command. After an interrupt the message starts with a resume line.
 - FYI messages (broadcasts and `progress`, `status` or `ack` that are not urgent) no longer show up between tool calls: the hook gives them at Stop as one digest, `pipe_inbox` lists them as one digest after the rest, and `chute run` holds them while the agent is busy.
