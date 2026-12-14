@@ -1,5 +1,5 @@
 import { killTree } from "../lib/proc.mjs";
-import { isUrgent } from "../lib/format.mjs";
+import { isUrgent, RESUME, saysStop } from "../lib/format.mjs";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { mkdtempSync, writeFileSync } from "node:fs";
@@ -10,7 +10,7 @@ export const manifest = { name: "claude", version: "1.0.0", provider: "anthropic
 export default function create(ctx) {
   let proc, busy = false, turns = 0, sessionId = null, exited = false;
   let interrupt = null;
-  const urgentQueue = [];
+  const urgentQueue = [], running = new Set(); // tool_use ids still waiting for their result
   const deliveries = new Map();
   const write = text => { if (exited || !proc?.stdin?.writable) throw new Error("claude process has exited"); busy = true; proc.stdin.write(JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "text", text }] } }) + "\n"); };
   const flushUrgent = () => { const queued = urgentQueue.splice(0); for (const item of queued) { try { write(item.text); } catch (error) { item.fail(error); } } };
@@ -61,14 +61,15 @@ export default function create(ctx) {
           ctx.log("claude-control", event);
           if (interrupt && event.response?.request_id === interrupt.request_id) { interrupt.controlDone = true; if (event.response?.subtype === "error") interrupt.resultDone = true; finishInterrupt(); }
         }
-        if (event.type === "assistant") for (const item of event.message?.content || []) { if (item.type === "text") ctx.emit(item.text + "\n"); if (item.type === "tool_use") ctx.log("tool-use", { name: item.name }); }
-        if (event.type === "user") { const text = extractText(event.message?.content); for (const [id, pending] of deliveries) if (text.includes(`[pipe #${id} `)) { clearTimeout(pending.timer); deliveries.delete(id); pending.resolve(); } }
-        if (event.type === "result") { busy = false; turns++; if (interrupt && !interrupt.resultDone) { interrupt.resultDone = true; ctx.log("claude-interrupted", { id: urgentQueue[0]?.id, ms: Date.now() - interrupt.started }); finishInterrupt(); } }
+        if (event.type === "assistant") for (const item of event.message?.content || []) { if (item.type === "text") ctx.emit(item.text + "\n"); if (item.type === "tool_use") { running.add(item.id); ctx.log("tool-use", { name: item.name }); } }
+        if (event.type === "user") { for (const item of Array.isArray(event.message?.content) ? event.message.content : []) if (item.type === "tool_result") running.delete(item.tool_use_id); const text = extractText(event.message?.content); for (const [id, pending] of deliveries) if (text.includes(`[pipe #${id} `)) { clearTimeout(pending.timer); deliveries.delete(id); pending.resolve(); } }
+        if (event.type === "result") { busy = false; turns++; running.clear(); if (interrupt && !interrupt.resultDone) { interrupt.resultDone = true; ctx.log("claude-interrupted", { id: urgentQueue[0]?.id, ms: Date.now() - interrupt.started }); finishInterrupt(); } }
         if (event.type === "system" && event.subtype === "init") sessionId = event.session_id;
       });
       write(ctx.task); // the rules are already in the system prompt
     },
-    deliver(env) { return new Promise((resolve, reject) => { const timer = setTimeout(() => { deliveries.delete(env.id); ctx.log("claude-delivery-timeout", { id: env.id }); resolve(); }, Number(ctx.options.ackTimeoutMs || 600000)); deliveries.set(env.id, { resolve, reject, timer }); const urgent = ctx.options.urgent !== "off" && isUrgent(env); const text = ctx.format(env); try { if (urgent && busy) { urgentQueue.push({ id: env.id, text, fail: reject }); if (!interrupt) beginInterrupt(env.id); } else write(text); } catch (error) { clearTimeout(timer); deliveries.delete(env.id); reject(error); } }); },
+    // An urgent message interrupts, unless a tool is running and the message does not say stop: then it waits for the tool to finish.
+    deliver(env) { return new Promise((resolve, reject) => { const timer = setTimeout(() => { deliveries.delete(env.id); ctx.log("claude-delivery-timeout", { id: env.id }); resolve(); }, Number(ctx.options.ackTimeoutMs || 600000)); deliveries.set(env.id, { resolve, reject, timer }); const interrupts = ctx.options.urgent !== "off" && isUrgent(env) && busy && (!running.size || saysStop(env)); const text = ctx.format(env); try { if (interrupts) { urgentQueue.push({ id: env.id, text: `${RESUME}\n${text}`, fail: reject }); if (!interrupt) beginInterrupt(env.id); } else write(text); } catch (error) { clearTimeout(timer); deliveries.delete(env.id); reject(error); } }); },
     status() { return { busy, interrupting: !!interrupt, turns, sessionId, pid: proc?.pid }; },
     async stop() { killTree(proc); }
   };

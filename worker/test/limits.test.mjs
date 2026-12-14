@@ -49,6 +49,15 @@ test("only a human or the recipient's manager can send urgent messages or correc
   assert.equal((await post(worker.token, { to: "sean", kind: "answer", text: "done" })).status, 200);
 });
 
+test("the sender's urgent flag reaches the recipient's inbox", async () => {
+  const space = new Space(context(), {}), human = await add(space, "sean"), agent = await add(space, "claude", "agent");
+  const post = body => space.fetch(request("/space/test/msg", { method: "POST", token: human.token, body })).then(value);
+  assert.equal((await post({ to: "claude", kind: "correction", text: "when you can", urgent: false })).body.urgent, false);
+  await post({ to: "claude", text: "now", urgent: true }); await post({ to: "claude", text: "plain" });
+  const inbox = (await value(await space.fetch(request("/space/test/inbox", { token: agent.token })))).body.messages;
+  assert.deepEqual(inbox.map(item => item.urgent), [false, true, undefined]);
+});
+
 test("the browser view takes a one-time code, never a token in the URL", async () => {
   const space = new Space(context(), {}), alice = await add(space, "alice");
   assert.equal((await space.fetch(request(`/space/test?view=${alice.token}`))).status, 401);

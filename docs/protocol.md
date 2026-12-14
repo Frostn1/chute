@@ -96,7 +96,9 @@ For a direct agent-to-agent pleasantry, the parent is `reply_to`, or the latest 
 
 ## Interrupts
 
-A message is urgent when it has `urgent:true`, kind `correction`, or text starting with `URGENT` (the same test the `claude` mod uses to interrupt a running turn, and the Claude hook uses to list a message first). Only a `human` member, or the recipient's own manager (the parent of a sub-member: `alice` for `alice/helper`), may send one; anyone else gets HTTP 403 or a `rejected` frame with `reason:"forbidden"`. An urgent message to `*` therefore needs a human. The local hub applies the same rule; a `local:` room has no sub-members, so there the agent `up` registered (the room's lead) counts as the manager of every other member.
+A message is urgent when the sender set `urgent:true`. Without an `urgent` field, kind `correction` and text starting with `URGENT` are urgent; `urgent:false` makes any message normal, a correction included. Envelopes carry `urgent` only when the sender set it. This is the test the mods use to interrupt a running turn and the Claude hook uses to list a message first. Only a `human` member, or the recipient's own manager (the parent of a sub-member: `alice` for `alice/helper`), may send one; anyone else gets HTTP 403 or a `rejected` frame with `reason:"forbidden"`. An urgent message to `*` therefore needs a human. The local hub applies the same rule; a `local:` room has no sub-members, so there the agent `up` registered (the room's lead) counts as the manager of every other member.
+
+Not urgent, not a `question` or `decision`, and sent to `*` or of kind `progress`, `status` or `ack`: the Claude hook holds such a message until Stop or SessionStart, `pipe_inbox` lists it in one digest after the other messages, and `chute run` holds it while the agent is busy (see [Delivery](../README.md#delivery)).
 
 ## Rate limits
 

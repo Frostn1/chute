@@ -1,0 +1,11 @@
+{
+  "name": "chute",
+  "description": "Chute rooms in Claude Code: the pipe_* tools and the hook that shows room messages between tool calls, in every folder with a .chute.json.",
+  "author": { "name": "Sean Dahan" },
+  "homepage": "https://github.com/Frostn1/chute#readme",
+  "repository": "https://github.com/Frostn1/chute",
+  "license": "MIT",
+  "mcpServers": {
+    "chute": { "command": "npx", "args": ["-y", "chute-cli", "mcp", "--global"] }
+  }
+}

@@ -8,9 +8,10 @@ import { formatForAgent, isUrgent } from "../lib/format.mjs";
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const lines = async file => (await readFile(file, "utf8")).trim().split(/\r?\n/).map(JSON.parse);
-async function setup(t, options = {}, toolMs = 120000, context = {}) {
+async function setup(t, options = {}, toolMs = 120000, context = {}, noTool = false) {
   const dir = await mkdtemp(path.join(os.tmpdir(), "urgent-claude-")), log = path.join(dir, "fake.jsonl"), events = [];
   const oldLog = process.env.FAKE_LOG, oldMs = process.env.FAKE_TOOL_MS; process.env.FAKE_LOG = log; process.env.FAKE_TOOL_MS = String(toolMs);
+  if (noTool) process.env.FAKE_NO_TOOL = "1"; else delete process.env.FAKE_NO_TOOL;
   const mod = create({ options: { claudeBin: path.resolve("test/urgent-fake-claude.mjs"), ackTimeoutMs: 10000, ...options }, cwd: dir, rules: "", brief: "go", task: "go", format: formatForAgent, emit() {}, log(kind, data) { events.push({ kind, data }); }, ...context });
   await mod.start();
   // Wait until the fake CLI is up and has logged its argv and the brief (node start-up can take > 100 ms under load).
@@ -20,11 +21,19 @@ async function setup(t, options = {}, toolMs = 120000, context = {}) {
 }
 const env = (id, kind = "correction", text = "change") => ({ id, from: "manager", to: "tester", kind, text });
 
-test("urgent correction interrupts a busy turn", async t => {
-  const { mod, log } = await setup(t); const started = Date.now(); await mod.deliver(env(7)); assert.ok(Date.now() - started < 3000);
+test("an urgent stop interrupts a running tool and says how to resume", async t => {
+  const { mod, log } = await setup(t); const started = Date.now(); await mod.deliver(env(7, "correction", "stop, change")); assert.ok(Date.now() - started < 3000);
   const received = (await lines(log)).filter(x => x.line).map(x => x.line), ci = received.findIndex(x => x.type === "control_request"), ui = received.findIndex(x => x.type === "user" && x.message.content[0].text.includes("] URGENT"));
   assert.ok(ci >= 0 && ci < ui); assert.deepEqual(Object.keys(received[ci]).sort(), ["request", "request_id", "type"]); assert.equal(received[ci].request.subtype, "interrupt"); assert.equal(typeof received[ci].request_id, "string");
-  const text = received[ui].message.content[0].text; assert.equal(text, "[pipe #7 correction from manager] URGENT: apply now, then continue.\nchange");
+  const text = received[ui].message.content[0].text; assert.equal(text, "You were interrupted. Keep the work already done, apply this change, continue from where you were.\n[pipe #7 correction from manager] URGENT: apply now, then continue.\nstop, change");
+});
+test("an urgent change without stop lets the running tool finish", async t => {
+  const { mod, log } = await setup(t, {}, 1500); const started = Date.now(); await mod.deliver(env(10)); assert.ok(Date.now() - started >= 1000); assert.equal((await lines(log)).some(x => x.line?.type === "control_request"), false);
+});
+test("an urgent change interrupts when no tool is running", async t => {
+  const { mod, log } = await setup(t, {}, 120000, {}, true); const started = Date.now(); await mod.deliver(env(11)); assert.ok(Date.now() - started < 3000);
+  const received = (await lines(log)).filter(x => x.line).map(x => x.line); assert.ok(received.some(x => x.type === "control_request"));
+  assert.match(received.findLast(x => x.type === "user").message.content[0].text, /^You were interrupted\./);
 });
 test("normal messages wait for the tool boundary without interrupt", async t => {
   const { mod, log } = await setup(t, {}, 1500); const started = Date.now(); await mod.deliver(env(8, "msg", "ordinary")); assert.ok(Date.now() - started >= 1000); assert.equal((await lines(log)).some(x => x.line?.type === "control_request"), false);

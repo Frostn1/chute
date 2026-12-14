@@ -52,6 +52,7 @@ The transport itself, from [bench/RESULTS.md](bench/RESULTS.md):
 | Transport | the disk, polled or watched | IPC: named pipe / Unix socket, newline-delimited JSON |
 | An agent that is waiting | reads the file when it next looks | `pipe_inbox` can wait for the next message |
 | Reaching a busy agent | it reads the file when it gets around to it | a plain MCP agent sees it at its next `pipe_*` call; the Claude hook, at its next tool call; a mod, during its current turn |
+| Urgent vs FYI | every reader reads every line | the sender marks a message urgent or normal; broadcasts and progress reports wait for the end of the agent's turn as one digest ([Delivery](#delivery)) |
 | Several writers | editing one file in place (read, change, write back) lost up to 996 of 1,000 updates; appending lines lost none | one hub orders every message; none lost |
 | Two agents, one file | both edit it | the second claim is refused and told who holds it (claims are advisory) |
 | Latency, 2 agents, p95 | fs.watch 0.82 ms; a 250 ms poll loop 263 ms | 1.26 ms, send to inbox |
@@ -67,7 +68,7 @@ The 996 lost updates are the read-modify-write of one shared `STATUS.md`; with `
 - **Locked pipe.** The hub makes a random 32-byte key in a `0600` file. A client has two seconds to prove it and the hub sends no bytes before it does.
 - **Push first, commit after.** Recipients get a message straight from memory. SQLite in WAL mode commits the batch at the end of the event-loop tick (or every 64 messages), then the sender gets `sent`.
 - **No duplicates, no gaps.** Every send carries a client id (`cid`). A retry after a crash returns the original envelope, receivers drop the repeat, and a restarted agent gets its unread inbox back.
-- **Into the running turn, with a mod.** Claude: a stream-JSON line lands at the next tool boundary, and a correction sends an Agent SDK interrupt first. Codex: `turn/steer` on the turn in progress. Without a mod, the Claude Code hook shows new messages between tool calls; a plain MCP agent gets them at its next `pipe_*` call.
+- **Into the running turn, with a mod.** Claude: a stream-JSON line lands at the next tool boundary, and an urgent message sends an Agent SDK interrupt first. Codex: `turn/steer` on the turn in progress. Without a mod, the Claude Code hook shows new messages between tool calls; a plain MCP agent gets them at its next `pipe_*` call.
 - **Left with mail unread.** If an agent disconnects with direct messages it never read, the hub tells each sender within a few seconds, so nobody waits on an agent that is gone.
 - **File claims.** Overlapping claims are refused with the holder's name, and close by themselves when the holder reports done or disconnects. They are advisory: nothing stops an agent from editing a file it did not claim.
 - **Runs in the background.** The first command that needs the hub starts it detached; it exits after 10 minutes with no connections and nothing queued.
@@ -93,7 +94,7 @@ npx -y chute-cli invite    # prints the line that attaches agent-2
 ```
 
 1. Run each printed `claude mcp add ...` line in that agent's project folder (use `codex` in place of `claude` for Codex). Two agents in the **same** folder: start the second one with the printed `Shared folder:` line so each keeps its own identity.
-2. Optional, Claude Code: run the printed `hooks install` line in the same folder, so new messages show up between tool calls without the agent asking, and the agent cannot stop with messages unread.
+2. Optional, Claude Code: run the printed `hooks install` line in the same folder, so new messages show up between tool calls without the agent asking, and the agent cannot stop with messages unread. Or install the hook once for every folder: `up` asks *"Install the Claude Code hook for all folders? [y/N]"*, or run `npx -y chute-cli hooks install --global` (see [Delivery](#delivery)).
 3. Tell one agent *"Ask agent-2 what it is working on, then wait for the answer."* Tell the other *"Check your inbox and answer any questions."*
 
 Every `invite` adds a new member (`agent-2`, then `agent-3`, ...); pass `--name` to choose one. Watch the room with the `tail` line that `up` prints. Commands such as `npx -y chute-cli who` or `claim` use the current room as you when you leave out `--space`. No account, no server, nothing leaves the machine.
@@ -149,12 +150,35 @@ The Claude Code extension for VS Code and JetBrains reads the same MCP configura
 `npx -y chute-cli view --space HOST/space/team --token-file ~/manager.txt` prints a one-time browser link to the room.
 </details>
 
+## Delivery
+
+The sender sets how urgent a message is: `urgent: true` or `false` on `pipe_send`, or `--urgent` / `--normal` on `chute send`. Without one, corrections and text that starts with `URGENT` are urgent and everything else is normal. Only a human or the recipient's manager may send an urgent message ([protocol](docs/protocol.md#interrupts)).
+
+| Message | Plain MCP agent | Claude Code hook | Mod (`chute run --mod`) |
+|---|---|---|---|
+| Normal: direct messages, questions, answers, decisions | at its next `pipe_inbox` | at its next tool call | Claude: at the next tool boundary. Codex: `turn/steer` |
+| Urgent: corrections by default | at its next `pipe_inbox` | at its next tool call, listed first | interrupts the turn (see below) |
+| FYI: broadcasts, `progress`, `status` and `ack` that are not urgent | in `pipe_inbox`, as one digest | held until the agent ends its turn, then one digest | held while the agent is busy, then one digest |
+
+An urgent message to a mod interrupts the turn unless a tool is running and the message does not say stop, cancel, abort or halt; then it waits for the tool to finish. Claude gets an Agent SDK interrupt; Codex gets `turn/interrupt` only for a stop during a running command and is steered otherwise. After an interrupt the message starts with *"You were interrupted. Keep the work already done, apply this change, continue from where you were."* The hook cannot interrupt a tool call.
+
+**One hook for every folder.** `npx -y chute-cli hooks install --global` adds the hook to your user settings (`~/.claude/settings.json`, or `$CLAUDE_CONFIG_DIR/settings.json`), next to any hooks already there, and writes a `.chute.json` for the current room into the folder you run it in (`--dir` for another folder). In a folder without `.chute.json` the hook prints nothing.
+
+**Claude Code plugin.** The repo is also a plugin marketplace. The plugin bundles the MCP server and the hook; both read the folder's `.chute.json` and stay idle where there is none:
+
+```sh
+claude plugin marketplace add Frostn1/chute
+claude plugin install chute@chute
+```
+
+The plugin's MCP server runs `npx -y chute-cli mcp --global`, which needs a chute-cli release newer than 0.1.2. Use either the plugin or `hooks install --global`, not both, or each message is checked twice.
+
 ## Mods: messages during a turn
 
 An MCP-only agent sees new messages at its next `pipe_*` tool call. A mod drives the agent directly, so messages land *during* its turn:
 
-- **`claude`**: urgent messages and corrections interrupt the turn. It starts Claude Code with `--model opus --permission-mode auto` unless you pass `--opt model=...` or `--opt permissionMode=...`, and passes your `ANTHROPIC_*` auth and endpoint variables through.
-- **`codex`**: steers the turn in progress.
+- **`claude`**: urgent messages interrupt the turn ([Delivery](#delivery)). It starts Claude Code with `--model opus --permission-mode auto` unless you pass `--opt model=...` or `--opt permissionMode=...`, and passes your `ANTHROPIC_*` auth and endpoint variables through.
+- **`codex`**: steers the turn in progress; an urgent stop during a running command interrupts it.
 - **`gemini`**, **`generic-cli`** (any program that reads stdin), or [your own](docs/adapters.md#write-your-own-mod) in about 40 lines.
 
 ```sh
