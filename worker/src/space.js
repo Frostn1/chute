@@ -1,4 +1,4 @@
-import { AUTO_TASK, TOUCH_NOTICE_MS, briefedLine, briefings, claimConflicts, claimRefused, computeHop, touchedNotice, touchedPlan, interruptDenied, isPleasantry, isUrgent, mayInterrupt, rateCheck } from "../../lib/guard.mjs";
+import { AUTO_TASK, TOUCH_NOTICE_MS, briefedLine, briefings, claimConflicts, claimRefused, computeHop, touchedNotice, touchedPlan, interruptDenied, isOutside, isPleasantry, isUrgent, mayInterrupt, outsideDenied, rateCheck, secretIn, secretRefused } from "../../lib/guard.mjs";
 import { catchupSummary, decisionSummary } from "../../lib/format.mjs";
 import { protocolToken } from "./tokens.js";
 import { viewPage } from "./view.js";
@@ -34,6 +34,8 @@ export class Space {
     if (!memberColumns.has("parent")) sql.exec("ALTER TABLE members ADD COLUMN parent TEXT");
     sql.exec("CREATE TABLE IF NOT EXISTS msgs(id INTEGER PRIMARY KEY AUTOINCREMENT, from_ TEXT NOT NULL, to_ TEXT NOT NULL, kind TEXT NOT NULL, reply_to INTEGER, text TEXT NOT NULL, ts INTEGER NOT NULL, status TEXT NOT NULL, reason TEXT, hop INTEGER NOT NULL)");
     if (!new Set(sql.exec("PRAGMA table_info(msgs)").toArray().map(row => row.name)).has("urgent")) sql.exec("ALTER TABLE msgs ADD COLUMN urgent INTEGER");
+    // Who the sender belonged to, so a message stays marked as someone else's after that person leaves.
+    if (!new Set(sql.exec("PRAGMA table_info(msgs)").toArray().map(row => row.name)).has("user_id")) sql.exec("ALTER TABLE msgs ADD COLUMN user_id TEXT");
     sql.exec("CREATE TABLE IF NOT EXISTS inbox(msg_id INTEGER NOT NULL, agent TEXT NOT NULL, acked_ts INTEGER, PRIMARY KEY(msg_id,agent))");
     sql.exec("CREATE TABLE IF NOT EXISTS presence(name TEXT PRIMARY KEY, provider TEXT, account TEXT, status TEXT, last_seen INTEGER)");
     const presenceColumns = new Set(sql.exec("PRAGMA table_info(presence)").toArray().map(row => row.name));
@@ -88,15 +90,15 @@ export class Space {
       return json({ messages: this.inbox(member.name) });
     }
     if (suffix === "ack" && request.method === "POST") return this.httpAck(request, member);
-    if (suffix === "who" && request.method === "GET") return json({ members: this.presence() });
+    if (suffix === "who" && request.method === "GET") return json({ members: this.presence(member.user_id) });
     if (suffix === "subs") return this.subs(request, member, subName);
     if (suffix === "log" && request.method === "GET") {
       let limit = Number(url.searchParams.get("limit") || 500);
       if (!Number.isInteger(limit) || limit < 1) return json({ error: "invalid limit" }, 400);
       limit = Math.min(limit, 5000);
-      return json({ messages: this.log(limit), members: this.presence() });
+      return json({ messages: this.log(limit, member.user_id), members: this.presence(member.user_id) });
     }
-    if (suffix === "claims" && request.method === "GET") return json(this.claimList());
+    if (suffix === "claims" && request.method === "GET") return json(this.claimList(member.user_id));
     if (suffix === "claim" && request.method === "POST") return this.httpClaim(request, member, space);
     if (suffix === "release" && !parts[3] && request.method === "GET") { if (!this.env.RELEASES) return json({ error: "releases not configured" }, 503); const value = this.metaGet(`release:${url.searchParams.get("channel") || "stable"}`); return value ? json({ signed: JSON.parse(value) }) : json({ error: "no release" }, 404); }
     if (suffix === "release" && parts[3] === "blob" && request.method === "GET") return this.releaseBlob(parts[4]);
@@ -319,7 +321,7 @@ export class Space {
         sql.exec("INSERT INTO inbox(msg_id,agent,acked_ts) VALUES(last_insert_rowid(),?,NULL)", member.name);
       }
     }
-    const messages = member.kind === "viewer" || url.searchParams.get("history") === "1" ? this.log(200) : this.inbox(member.name);
+    const messages = member.kind === "viewer" || url.searchParams.get("history") === "1" ? this.log(200, member.user_id) : this.inbox(member.name);
     for (const envelope of messages) server.send(JSON.stringify(envelope));
     if (!isProbe) this.broadcastPresence();
     return new Response(null, { status: 101, webSocket: client, ...(protocolToken(request) ? { headers: { "sec-websocket-protocol": "chute" } } : {}) });
@@ -338,6 +340,8 @@ export class Space {
     if (frame.type === "ping") return this.sendSocket(ws, { type: "pong" });
     if (frame.type === "status") {
       if (typeof frame.status !== "string" || frame.status.length > 120) return this.reject(ws, frame.cid, "bad_request", "invalid status");
+      const secret = this.shared() && secretIn(frame.status);
+      if (secret) return this.reject(ws, frame.cid, "bad_request", secretRefused(secret));
       this.ctx.storage.sql.exec("UPDATE presence SET status=?,last_seen=? WHERE name=?", frame.status, now, info.name);
       return this.broadcastPresence();
     }
@@ -378,9 +382,14 @@ export class Space {
     if (typeof text !== "string" || text.length === 0 || text.length > 8000) return { error: "text must be 1-8000 characters" };
     if (replyTo !== null && (!Number.isInteger(replyTo) || replyTo < 1)) return { error: "invalid reply_to" };
     const sql = this.ctx.storage.sql;
-    const target = to === "*" ? null : sql.exec("SELECT name,kind FROM members WHERE name=?", to).toArray()[0];
+    const target = to === "*" ? null : sql.exec("SELECT name,kind,user_id FROM members WHERE name=?", to).toArray()[0];
     if (to !== "*" && !target) return { error: "unknown to" };
-    if (isUrgent({ kind, urgent: body.urgent, text }) && !mayInterrupt(sender, to)) return { error: "forbidden", detail: interruptDenied(to) };
+    if (isUrgent({ kind, urgent: body.urgent, text })) {
+      if (!mayInterrupt(sender, to)) return { error: "forbidden", detail: interruptDenied(to) };
+      if (!this.mayUrge(sender, to)) return { error: "forbidden", detail: outsideDenied(to) };
+    }
+    const secret = this.shared() && secretIn(text);
+    if (secret) return { error: secretRefused(secret) };
     let reply = null;
     if (replyTo !== null) {
       reply = sql.exec("SELECT id,from_ AS 'from',to_ AS 'to',kind,text,ts,status,reason,hop FROM msgs WHERE id=?", replyTo).toArray()[0];
@@ -404,7 +413,7 @@ export class Space {
     const hop = computeHop({ msg: { from: sender.name, to, pleasantry }, parent });
     const status = hop > 2 ? "dropped" : "ok", reason = status === "dropped" ? "loop_guard" : null;
     const urgent = typeof body.urgent === "boolean" ? body.urgent : null;
-    sql.exec("INSERT INTO msgs(from_,to_,kind,reply_to,text,ts,status,reason,hop,urgent) VALUES(?,?,?,?,?,?,?,?,?,?)", sender.name, to, kind, replyTo, text, now, status, reason, hop, urgent === null ? null : Number(urgent));
+    sql.exec("INSERT INTO msgs(from_,to_,kind,reply_to,text,ts,status,reason,hop,urgent,user_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)", sender.name, to, kind, replyTo, text, now, status, reason, hop, urgent === null ? null : Number(urgent), sender.user_id ?? null);
     sql.exec("UPDATE claims SET last_hb=? WHERE agent=? AND status='open'", now, sender.name);
     const [{ id }] = sql.exec("SELECT last_insert_rowid() AS id").toArray();
     const envelope = { type: "msg", id, space, from: sender.name, to, kind, reply_to: replyTo, text, ts: now, status, reason, hop, ...(urgent === null ? {} : { urgent }) };
@@ -413,7 +422,7 @@ export class Space {
       for (const recipient of recipients) sql.exec("INSERT OR IGNORE INTO inbox(msg_id,agent,acked_ts) VALUES(?,?,NULL)", id, recipient);
       for (const recipient of recipients) for (const wake of this.waiters.get(recipient) || []) wake();
     }
-    this.broadcast(envelope);
+    this.broadcast(envelope, sender.user_id);
     // An answer that is not to a question is an agent's final report: its claims end with it. In a dogfood run a worker
     // reported done with its claim still open, and the agent refused those files gave up.
     if (status === "ok" && kind === "answer" && sender.kind === "agent" && reply?.kind !== "question") for (const claim of sql.exec("SELECT * FROM claims WHERE agent=? AND status='open'", sender.name).toArray()) {
@@ -423,6 +432,16 @@ export class Space {
     }
     if (now - Number(this.metaGet("pruned") || 0) > 3_600_000) this.prune(now);
     return { envelope };
+  }
+
+  // More than one person (signed-in user) is in this project.
+  shared() { return this.ctx.storage.sql.exec("SELECT COUNT(*) AS n FROM project_members").toArray()[0].n > 1; }
+
+  // A person may interrupt their own agents, never someone else's; "*" only while every member is theirs.
+  mayUrge(sender, to) {
+    if (!mayInterrupt(sender, to)) return false;
+    const rows = this.ctx.storage.sql.exec(`SELECT user_id FROM members WHERE kind<>'viewer'${to === "*" ? "" : " AND name=?"}`, ...(to === "*" ? [] : [to])).toArray();
+    return !rows.some(row => isOutside(sender.user_id, row.user_id));
   }
 
   // Read messages older than MESSAGE_RETENTION_DAYS (default 30, 0 = keep) are deleted; unread ones stay until acked.
@@ -477,10 +496,10 @@ export class Space {
     const existing = sql.exec("SELECT user_id FROM members WHERE name=?", from).toArray()[0];
     if (!existing) sql.exec("INSERT INTO members(name,kind,token_hash,created,user_id) VALUES(?,'agent',?,?,?)", from, `ext:${from}`, Date.now(), "system");
     const now = Date.now(), space = this.metaGet("project") || "project";
-    sql.exec("INSERT INTO msgs(from_,to_,kind,reply_to,text,ts,status,reason,hop) VALUES(?, '*', ?, NULL, ?, ?, 'ok', NULL, 0)", from, kind, text, now);
+    sql.exec("INSERT INTO msgs(from_,to_,kind,reply_to,text,ts,status,reason,hop,user_id) VALUES(?, '*', ?, NULL, ?, ?, 'ok', NULL, 0, ?)", from, kind, text, now, existing?.user_id ?? null);
     const id = sql.exec("SELECT last_insert_rowid() AS id").toArray()[0].id;
     const envelope = { type: "msg", id, space, from, to: "*", kind, reply_to: null, text, ts: now, status: "ok", reason: null, hop: 0 };
-    this.broadcast(envelope);
+    this.broadcast(envelope, existing?.user_id);
     return envelope;
   }
 
@@ -502,8 +521,9 @@ export class Space {
 
   // Agents refused a claim (409) are told when it closes, instead of retrying until the TTL.
   claimClosed(claim, status) {
-    const sql = this.ctx.storage.sql, now = Date.now(), text = `claim #${claim.id} (${claim.agent}: ${claim.task}) is ${status}; claim its files now: ${this.parseJson(claim.files, []).join(", ")}`;
+    const sql = this.ctx.storage.sql, now = Date.now();
     for (const { agent } of sql.exec("SELECT agent FROM claim_waiters WHERE claim_id=?", claim.id).toArray()) {
+      const shown = this.claimFor(claim, this.userOf(agent)), text = `claim #${claim.id} (${claim.agent}: ${shown.task}) is ${status}; claim its files now: ${this.parseJson(claim.files, []).join(", ")}`;
       sql.exec("INSERT INTO msgs(from_,to_,kind,reply_to,text,ts,status,reason,hop) VALUES('chute',?,'msg',NULL,?,?,'ok',NULL,0)", agent, text, now);
       const id = sql.exec("SELECT last_insert_rowid() AS id").toArray()[0].id;
       sql.exec("INSERT INTO inbox(msg_id,agent,acked_ts) VALUES(?,?,NULL)", id, agent);
@@ -513,9 +533,13 @@ export class Space {
     sql.exec("DELETE FROM claim_waiters WHERE claim_id=?", claim.id);
   }
 
-  claimList() {
+  userOf(name) { return this.ctx.storage.sql.exec("SELECT user_id FROM members WHERE name=?", name).toArray()[0]?.user_id ?? null; }
+  // A claim as another person's agent may see it inside a system line: who and which files, not the holder's own words.
+  claimFor(claim, mine) { return isOutside(this.userOf(claim.agent), mine) ? { ...claim, task: "someone else's work", note: null, outside: true } : claim; }
+
+  claimList(mine = null) {
     this.expireClaims(Date.now());
-    const claims = this.ctx.storage.sql.exec("SELECT id,agent,task,files,status,note,created,last_hb,closed FROM claims WHERE status='open' ORDER BY id").toArray().map(row => ({ ...row, files: this.parseJson(row.files, []) }));
+    const claims = this.ctx.storage.sql.exec("SELECT id,agent,task,files,status,note,created,last_hb,closed FROM claims WHERE status='open' ORDER BY id").toArray().map(row => ({ ...row, files: this.parseJson(row.files, []), ...(isOutside(this.userOf(row.agent), mine) ? { outside: true } : {}) }));
     return { claims };
   }
 
@@ -525,23 +549,26 @@ export class Space {
     let body;
     try { body = await request.json(); } catch { return json({ error: "invalid JSON" }, 400); }
     const action = body?.action;
-    if (!action) return json(this.claimList());
+    if (!action) return json(this.claimList(member.user_id));
+    const secret = this.shared() && secretIn(`${typeof body.task === "string" ? body.task : ""}\n${typeof body.note === "string" ? body.note : ""}`);
+    if (secret) return json({ error: secretRefused(secret) }, 400);
     if (!["claim", "heartbeat", "done", "release", "changed", "touched"].includes(action)) return json({ error: "invalid action" }, 400);
     const sql = this.ctx.storage.sql, now = Date.now();
     if (action === "changed") {
       if (!Array.isArray(body.files) || !body.files.length || body.files.some(file => typeof file !== "string") || typeof body.note !== "string" || !body.note.trim()) return json({ error: "changed needs files and a note" }, 400);
       const claims = sql.exec("SELECT id,agent,task,files FROM claims WHERE agent<>? AND (status='open' OR closed>?)", member.name, now - 86_400_000).toArray().map(row => ({ ...row, files: this.parseJson(row.files, []) })), sent = [];
-      for (const message of briefings(body.files.slice(0, 100).map(file => file.slice(0, 300)), body.note.trim().slice(0, 500), claims, to => mayInterrupt(member, to))) if ((await this.store(member, message, space, clientIp(request))).envelope) sent.push(message);
+      for (const message of briefings(body.files.slice(0, 100).map(file => file.slice(0, 300)), body.note.trim().slice(0, 500), claims, to => this.mayUrge(member, to))) if ((await this.store(member, message, space, clientIp(request))).envelope) sent.push(message);
       return json({ briefed: sent.map(m => m.to), urgent: sent.filter(m => m.urgent).map(m => m.to), message: briefedLine(sent) });
     }
     if (action === "touched") {
       if (!Array.isArray(body.files) || !body.files.length || body.files.some(file => typeof file !== "string")) return json({ error: "touched needs files" }, 400);
-      const plan = touchedPlan(body.files.slice(0, 100).map(file => file.slice(0, 300)), member.name, this.claimList().claims), notified = [];
+      const open = this.claimList().claims, claims = new Map(open.map(item => [item.id, item]));
+      const plan = touchedPlan(body.files.slice(0, 100).map(file => file.slice(0, 300)), member.name, open.map(item => this.claimFor(item, member.user_id))), notified = [];
       this.touchNotices ||= new Map();
       for (const { file, holders } of plan.held) for (const held of holders) {
         const key = `${held.id}|${member.name}`; if (now - (this.touchNotices.get(key) || 0) < TOUCH_NOTICE_MS) continue;
         this.touchNotices.set(key, now);
-        if ((await this.store(member, { to: held.agent, kind: "msg", urgent: mayInterrupt(member, held.agent), text: touchedNotice(member.name, file, held) }, space, clientIp(request))).envelope) notified.push(held.agent);
+        if ((await this.store(member, { to: held.agent, kind: "msg", urgent: this.mayUrge(member, held.agent), text: touchedNotice(member.name, file, claims.get(held.id)) }, space, clientIp(request))).envelope) notified.push(held.agent);
       }
       let auto = plan.auto;
       if (plan.free.length) {
@@ -555,7 +582,7 @@ export class Space {
     if (action === "claim") {
       if (typeof body.task !== "string" || !body.task.trim() || body.task.length > 500 || (body.files !== undefined && (!Array.isArray(body.files) || body.files.some(file => typeof file !== "string")))) return json({ error: "invalid claim" }, 400);
       const files = (body.files || []).slice(0, 100).map(file => file.slice(0, 300));
-      const conflicts = claimConflicts(files, this.claimList().claims.filter(open => open.agent !== member.name));
+      const conflicts = claimConflicts(files, this.claimList().claims.filter(open => open.agent !== member.name).map(open => this.claimFor(open, member.user_id)));
       for (const conflict of conflicts) sql.exec("INSERT OR IGNORE INTO claim_waiters(claim_id,agent) VALUES(?,?)", conflict.id, member.name);
       if (conflicts.length) return json({ error: `${claimRefused(conflicts)}; you get a message when they are free`, conflicts }, 409);
       sql.exec("INSERT INTO claims(agent,task,files,status,note,created,last_hb,closed) VALUES(?,?,?,'open',NULL,?,?,NULL)", member.name, body.task.trim(), JSON.stringify(files), now, now);
@@ -600,24 +627,24 @@ export class Space {
   }
 
   inbox(name) {
-    const sql = this.ctx.storage.sql;
+    const sql = this.ctx.storage.sql, mine = sql.exec("SELECT user_id FROM members WHERE name=?", name).toArray()[0]?.user_id;
     if (!this.metaGet(`briefed:${name}`)) {
       this.metaSet(`briefed:${name}`, Date.now());
-      const missed = sql.exec("SELECT from_ AS 'from',text,ts FROM msgs m WHERE kind='decision' AND to_='*' AND status='ok' AND from_<>? AND NOT EXISTS (SELECT 1 FROM inbox i WHERE i.msg_id=m.id AND i.agent=?) ORDER BY id", name, name).toArray();
+      const missed = sql.exec("SELECT from_ AS 'from',text,ts,user_id FROM msgs m WHERE kind='decision' AND to_='*' AND status='ok' AND from_<>? AND NOT EXISTS (SELECT 1 FROM inbox i WHERE i.msg_id=m.id AND i.agent=?) ORDER BY id", name, name).toArray().map(row => ({ ...row, outside: isOutside(row.user_id, mine) }));
       if (missed.length) {
         sql.exec("INSERT INTO msgs(from_,to_,kind,reply_to,text,ts,status,reason,hop) VALUES('chute',?,'decision',NULL,?,?,'ok',NULL,0)", name, decisionSummary(missed), Date.now());
         sql.exec("INSERT INTO inbox(msg_id,agent,acked_ts) VALUES(last_insert_rowid(),?,NULL)", name);
       }
     }
-    return sql.exec("SELECT m.id,m.from_ AS 'from',m.to_ AS 'to',m.kind,m.reply_to,m.text,m.ts,m.status,m.reason,m.hop,m.urgent FROM msgs m JOIN inbox i ON i.msg_id=m.id WHERE i.agent=? AND i.acked_ts IS NULL ORDER BY m.id", name).toArray().map(({ urgent, ...row }) => ({ type: "msg", ...row, ...(urgent === null ? {} : { urgent: urgent === 1 }) }));
+    return sql.exec("SELECT m.id,m.from_ AS 'from',m.to_ AS 'to',m.kind,m.reply_to,m.text,m.ts,m.status,m.reason,m.hop,m.urgent,m.user_id FROM msgs m JOIN inbox i ON i.msg_id=m.id WHERE i.agent=? AND i.acked_ts IS NULL ORDER BY m.id", name).toArray().map(({ urgent, user_id, ...row }) => ({ type: "msg", ...row, ...(urgent === null ? {} : { urgent: urgent === 1 }), ...(isOutside(user_id, mine) ? { outside: true } : {}) }));
   }
 
-  log(limit) {
-    const rows = this.ctx.storage.sql.exec("SELECT * FROM (SELECT id,from_ AS 'from',to_ AS 'to',kind,reply_to,text,ts,status,reason,hop FROM msgs ORDER BY id DESC LIMIT ?) ORDER BY id", limit).toArray();
-    return rows.map(row => ({ type: "msg", ...row, acks: this.ctx.storage.sql.exec("SELECT agent,acked_ts AS ts FROM inbox WHERE msg_id=? AND acked_ts IS NOT NULL ORDER BY acked_ts,agent", row.id).toArray() }));
+  log(limit, mine = null) {
+    const rows = this.ctx.storage.sql.exec("SELECT * FROM (SELECT id,from_ AS 'from',to_ AS 'to',kind,reply_to,text,ts,status,reason,hop,user_id FROM msgs ORDER BY id DESC LIMIT ?) ORDER BY id", limit).toArray();
+    return rows.map(({ user_id, ...row }) => ({ type: "msg", ...row, ...(isOutside(user_id, mine) ? { outside: true } : {}), acks: this.ctx.storage.sql.exec("SELECT agent,acked_ts AS ts FROM inbox WHERE msg_id=? AND acked_ts IS NOT NULL ORDER BY acked_ts,agent", row.id).toArray() }));
   }
 
-  presence() {
+  presence(mine = null) {
     const online = new Set(), clients = new Map();
     for (const ws of this.ctx.getWebSockets()) {
       if (ws.readyState !== 1) continue;
@@ -628,14 +655,18 @@ export class Space {
         if (info.provider && !AUX_PROVIDERS.has(info.provider) && Number(info.connected || 0) >= Number(clients.get(info.name)?.connected || 0)) clients.set(info.name, info);
       } catch {}
     }
-    return this.ctx.storage.sql.exec("SELECT m.name,m.kind,m.parent,COALESCE(p.provider,'') AS provider,COALESCE(p.account,'') AS account,COALESCE(p.status,'') AS status,COALESCE(p.client,'') AS client,p.last_seen FROM members m LEFT JOIN presence p ON p.name=m.name LEFT JOIN members root ON root.name=m.parent ORDER BY COALESCE(root.created,m.created),CASE WHEN m.parent IS NULL THEN 0 ELSE 1 END,m.created,m.name").toArray().map(row => {
+    return this.ctx.storage.sql.exec("SELECT m.name,m.kind,m.parent,m.user_id,COALESCE(p.provider,'') AS provider,COALESCE(p.account,'') AS account,COALESCE(p.status,'') AS status,COALESCE(p.client,'') AS client,p.last_seen FROM members m LEFT JOIN presence p ON p.name=m.name LEFT JOIN members root ON root.name=m.parent ORDER BY COALESCE(root.created,m.created),CASE WHEN m.parent IS NULL THEN 0 ELSE 1 END,m.created,m.name").toArray().map(({ user_id, ...row }) => {
       const client = clients.get(row.name);
-      return { ...row, ...(client ? { provider: client.provider, account: client.account || "", client: client.client || "" } : {}), parent: row.parent ?? null, online: online.has(row.name), last_seen: row.last_seen ?? null };
+      return { ...row, ...(client ? { provider: client.provider, account: client.account || "", client: client.client || "" } : {}), parent: row.parent ?? null, online: online.has(row.name), last_seen: row.last_seen ?? null, ...(isOutside(user_id, mine) ? { outside: true } : {}) };
     });
   }
 
   sendSocket(ws, value) { try { ws.send(JSON.stringify(value)); } catch {} }
   reject(ws, cid, reason, detail, retry_after_ms) { this.sendSocket(ws, { type: "rejected", cid, reason, ...(detail ? { detail } : {}), ...(retry_after_ms ? { retry_after_ms } : {}) }); }
-  broadcast(value) { const data = JSON.stringify(value); for (const ws of this.ctx.getWebSockets()) try { ws.send(data); } catch {} }
+  // from: the user a message's sender belongs to; sockets of other people get the same frame marked outside.
+  broadcast(value, from = null) {
+    const data = JSON.stringify(value), outside = from ? JSON.stringify({ ...value, outside: true }) : data;
+    for (const ws of this.ctx.getWebSockets()) try { ws.send(from && isOutside(from, ws.deserializeAttachment()?.user_id) ? outside : data); } catch {}
+  }
   broadcastPresence() { this.broadcast({ type: "presence", members: this.presence() }); }
 }
