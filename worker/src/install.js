@@ -19,6 +19,13 @@ export function installLines(host, project) {
   ];
 }
 
+// Opens Claude's own "Add custom connector" dialog with the name and address filled in; the person still confirms there.
+// https://claude.com/docs/connectors/building/directory-vs-custom#custom-connector-install-link
+export function claudeInstallLink(host, project, title = "") {
+  const name = `Chute ${title || project}`.slice(0, 60);
+  return `https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=${encodeURIComponent(name)}&connectorUrl=${encodeURIComponent(`${String(host).replace(/\/+$/, "")}/mcp/${project}`)}`;
+}
+
 export function agentInstructions(project) {
   return [
     `This project uses Chute (project ${project}) to talk with teammates and their agents.`,

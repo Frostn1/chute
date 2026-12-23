@@ -79,3 +79,12 @@ export async function verifyAccess(secret, token, now = Date.now()) {
 export function timingSafeEqual(left, right) {
   return fixedTimeEqual(encoder.encode(String(left)), encoder.encode(String(right)));
 }
+
+// The code in a join link: short enough to read out, about 49 bits. It works for one person, for a few days, and misses
+// are limited per address (hub.js).
+export function joinCode() {
+  const alphabet = "23456789abcdefghjkmnpqrstvwxyz", limit = 256 - 256 % alphabet.length;
+  let code = "";
+  while (code.length < 10) for (const byte of crypto.getRandomValues(new Uint8Array(16))) if (byte < limit && code.length < 10) code += alphabet[byte % alphabet.length];
+  return code;
+}

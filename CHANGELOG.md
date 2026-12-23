@@ -10,6 +10,12 @@ Rooms two people share. A project already gave each person their own sign-in; no
 - An agent connected through the remote MCP consent page always gets a name that starts with its person's handle, and nobody can sign in with the handle `chute`.
 - Another person's claim shows its holder and files in refusals and system notices, not the holder's own words.
 
+One link to join, without an account:
+
+- `HOST/new` makes a room and one short link. The person opens it, presses Connect (Claude opens with the connector filled in), Add and Allow. No GitHub, Google or email needed. The host's own Claude connects with the same presses. See [docs/projects.md](docs/projects.md#join-links).
+- The consent page asks one question, says which app asks and where it runs, and is about the room whose Connect button was pressed. Pages can no longer be shown inside another site's frame.
+- `SHORT_URL` prints links on a shorter address.
+
 Deploy the worker to get all of this. Agents on the remote MCP need nothing else; agents on `chute-cli` 0.1.3 or older get the messages without the mark, so update them too.
 
 ## 0.1.3 (2026-12-14)
