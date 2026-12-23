@@ -104,9 +104,12 @@ for (const native of [true, false]) test(`the watcher batches, skips folders, ho
   const dir = await mkdtemp(path.join(process.cwd(), ".tmp-watch-")), markers = path.join(dir, ".markers"); mkdirSync(path.join(dir, "src"), { recursive: true }); mkdirSync(markers);
   t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   const sent = [], claims = [{ id: 7, agent: "codex-1", task: "parser", files: ["src"] }];
-  const marker = file => path.join(markers, path.basename(file));
+  const checked = new Set(), marker = file => { checked.add(path.basename(file)); return path.join(markers, path.basename(file)); };
   const watcher = startWatch({ dir, native, writeMarker: marker, debounceMs: 200, api: { claims: async () => ({ claims }), send: async body => { sent.push(body); } } });
   t.after(() => watcher.close());
+  // macOS starts delivering events some time after watch() returns: write an unclaimed file until the watcher sees one.
+  for (let i = 0; i < 25 && !checked.has("probe.txt"); i++) { writeFileSync(path.join(dir, "probe.txt"), String(i)); await sleep(400); }
+  assert.ok(checked.has("probe.txt"), "watcher never saw a write");
   writeFileSync(path.join(dir, "src", "a.js"), "a"); writeFileSync(path.join(dir, "src", "b.js"), "b"); writeFileSync(path.join(dir, "README.md"), "r");
   await waitFor(() => sent.length, 5000, "report");
   await sleep(500);
