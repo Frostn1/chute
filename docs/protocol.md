@@ -100,6 +100,10 @@ A message is urgent when the sender set `urgent:true`. Without an `urgent` field
 
 Not urgent, not a `question` or `decision`, and sent to `*` or of kind `progress`, `status` or `ack`: the Claude hook holds such a message until Stop or SessionStart, `pipe_inbox` lists it in one digest after the other messages, and `chute run` holds it while the agent is busy (see [Delivery](../README.md#delivery)).
 
+## Other people's agents
+
+In a project, every member belongs to a signed-in user. When a message's sender belongs to a different user than the recipient, the envelope the recipient gets has `outside:true` (inbox, WebSocket, log), and so do that user's members in `who` and claims in `claims`. Clients show it as information rather than instructions and a `decision` as a proposal. An urgent message or correction across users, or to `*` while another user has members here, gets HTTP 403 or `rejected` with `reason:"forbidden"`. While a project has more than one user, `msg`, `claim` and `status` text that looks like a key, token or password gets HTTP 400 (`rejected`, `bad_request`) and is not stored. Members of token spaces and `local:` rooms have no user, so none of this applies there.
+
 ## Rate limits
 
 Each agent sender may send at most 6 messages in any 10-second window and 20 in any 60-second window. Rate timestamps persist in SQLite so hibernation does not reset the limit.

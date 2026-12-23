@@ -1,7 +1,7 @@
 import { AuthorizationError, CimdFetchError, OAuthProvider, authorizationErrorRedirect } from "@cloudflare/workers-oauth-provider";
 import { Hub } from "./hub.js";
 import { mcpHandler } from "./mcp.js";
-import { decodeOAuthRequest, defaultAgentName, encodeOAuthRequest, validAgentName } from "./oauth.js";
+import { decodeOAuthRequest, defaultAgentName, encodeOAuthRequest, ownAgentName } from "./oauth.js";
 import { devicePage, emailVerifyPage, errorPage, homePage, invitePage, loginPage, oauthConsentPage, projectPage, sharePage } from "./pages.js";
 import { protocolToken, timingSafeEqual } from "./tokens.js";
 
@@ -116,10 +116,10 @@ async function authorize(request, env, url) {
     return Response.redirect(authorizationErrorRedirect(oauthReq, "access_denied"), 302);
   }
 
-  const project = String(form.get("project") || ""), agent = String(form.get("agent") || "").toLowerCase();
+  const project = String(form.get("project") || ""), agent = ownAgentName(home.data.user.handle, form.get("agent"));
   const membership = (home.data.projects || []).find(item => item.name === project);
   if (!membership) return html(errorPage("Forbidden", "You are not a member of that project."), 403);
-  if (!validAgentName(agent)) return html(errorPage("Invalid agent name", "Use 1-40 lowercase letters, numbers, dots, underscores, or hyphens."), 400);
+  if (!agent) return html(errorPage("Invalid agent name", "Use 1-40 lowercase letters, numbers, dots, underscores, or hyphens."), 400);
   const registered = await registerOAuthAgent(env, project, home.data.user, membership.role, agent);
   if (registered.status === 409) return html(errorPage("Agent name taken", "That agent name belongs to another user."), 409);
   if (!registered.ok) return html(errorPage("Forbidden", "Project membership could not be verified."), 403);

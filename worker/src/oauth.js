@@ -8,8 +8,11 @@ export function defaultAgentName(handle, clientName) {
   return `${String(handle || "user")}-${client}`.slice(0, 20).replace(/-+$/g, "");
 }
 
-export function validAgentName(value) {
-  return NAME.test(String(value || ""));
+// The consent form's name is free text. An agent always carries its person's handle, so nobody's agent can pass for
+// someone else's or for the room's own "chute" messages. The bare handle is the person, not an agent.
+export function ownAgentName(handle, value) {
+  const clean = String(value || "").trim().toLowerCase(), name = clean === handle ? `${handle}-agent` : clean.startsWith(`${handle}-`) ? clean : `${handle}-${clean}`;
+  return clean && NAME.test(name) ? name : null;
 }
 
 export function encodeOAuthRequest(value) {

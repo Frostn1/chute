@@ -16,6 +16,8 @@ async function setup(t, options = {}, toolMs = 120000, context = {}, noTool = fa
   await mod.start();
   // Wait until the fake CLI is up and has logged its argv and the brief (node start-up can take > 100 ms under load).
   for (const until = Date.now() + 10000; Date.now() < until; await sleep(50)) { try { if ((await lines(log)).some(x => x.line?.type === "user")) break; } catch {} }
+  // The fake CLI logs the brief before it reports its tool, so also wait until the mod has seen the tool start.
+  if (!noTool) for (const until = Date.now() + 10000; Date.now() < until && !events.some(item => item.kind === "tool-use"); await sleep(5));
   t.after(async () => { await mod.stop(); process.env.FAKE_LOG = oldLog; process.env.FAKE_TOOL_MS = oldMs; await rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
   return { mod, log, events };
 }

@@ -4,6 +4,8 @@ const NAME = /^[a-z0-9][a-z0-9._-]{0,39}$/;
 const HANDLE = /^[a-z0-9][a-z0-9-]*$/;
 const DEVICE_CODE = /^[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}$/;
 const DAY = 86_400_000;
+// Names the room itself uses; a person signing in with one gets chute-2 and so on.
+const RESERVED = new Set(["chute", "share", "system", "demo"]);
 const json = (value, status = 200, headers = {}) => Response.json(value, { status, headers });
 const redirect = (location, headers = {}) => new Response(null, { status: 303, headers: { ...headers, location } });
 
@@ -152,7 +154,7 @@ export class Hub {
     for (let number = 1; ; number++) {
       const suffix = number === 1 ? "" : `-${number}`;
       const candidate = `${base.slice(0, 20 - suffix.length).replace(/-+$/g, "")}${suffix}`;
-      if (!this.ctx.storage.sql.exec("SELECT 1 FROM users WHERE handle=?", candidate).toArray()[0]) return candidate;
+      if (!RESERVED.has(candidate) && !this.ctx.storage.sql.exec("SELECT 1 FROM users WHERE handle=?", candidate).toArray()[0]) return candidate;
     }
   }
 

@@ -50,7 +50,7 @@ test("inflight message is recovered idempotently", { timeout: 20000 }, async () 
   const cloud = await startFakeCloud({ members }), home = await tempHome(), socket = uniqueSocket(), restore = useHubEnv(home, socket); let hub = await startHub({ home, socket });
   try {
     const bus = client(cloud.url("idem"), "op_a", "a"); await waitFor(() => bus.me === "a"); bus.close(); await hub.kill(); const existing = cloud.seed("idem", "a", { to: "c", kind: "question", text: "already sent" });
-    const db = new DatabaseSync(path.join(home, "hub", "hub.db")); db.prepare("INSERT INTO uplink(uid,space,member,op,body,state,attempts,created) VALUES(?,?,?,?,?,'inflight',1,?)").run(randomUUID(), cloud.url("idem"), "a", "msg", JSON.stringify({ to: "c", kind: "question", text: "already sent", local_id: 1000000999 }), existing.ts); db.close();
+    const db = new DatabaseSync(path.join(home, "hub", "hub.db")); db.exec("PRAGMA busy_timeout=5000"); db.prepare("INSERT INTO uplink(uid,space,member,op,body,state,attempts,created) VALUES(?,?,?,?,?,'inflight',1,?)").run(randomUUID(), cloud.url("idem"), "a", "msg", JSON.stringify({ to: "c", kind: "question", text: "already sent", local_id: 1000000999 }), existing.ts); db.close();
     hub = await startHub({ home, socket }); await sleep(1000); assert.equal(cloud.store.messages.filter(item => item.text === "already sent").length, 1);
   } finally { await hub.kill(); restore(); await cloud.close(); await rm(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); }
 });
@@ -100,7 +100,7 @@ test("CLI request refreshes locality for an expired member", { timeout: 20000 },
   try {
     bus = client(cloud.url("request-local"), "op_c", "c"); await waitFor(() => bus.me === "c");
     await http({ url: cloud.url("request-local"), token: "op_a", path: "inbox" });
-    const db = new DatabaseSync(path.join(home, "hub", "hub.db")); db.prepare("UPDATE members SET last_attach=0 WHERE space=? AND name='a'").run(cloud.url("request-local")); db.close();
+    const db = new DatabaseSync(path.join(home, "hub", "hub.db")); db.exec("PRAGMA busy_timeout=5000"); db.prepare("UPDATE members SET last_attach=0 WHERE space=? AND name='a'").run(cloud.url("request-local")); db.close();
     await http({ url: cloud.url("request-local"), token: "op_a", path: "inbox" });
     const sent = await bus.send({ to: "a", text: "local after CLI request" });
     assert.ok(sent.id >= 1_000_000_000);
