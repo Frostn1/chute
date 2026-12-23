@@ -37,6 +37,10 @@ jobs:
       - name: Worker bundles
         run: npx wrangler deploy --dry-run --outdir .wrangler/dry
         working-directory: worker
+      - name: Two people in one room, end to end
+        if: runner.os == 'Linux'
+        run: npm run test:e2e
+        working-directory: worker
       - name: Package contents
         run: npm pack --dry-run
 
