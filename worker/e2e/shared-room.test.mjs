@@ -85,7 +85,7 @@ test("two people share one room and nothing else", { timeout: 180_000 }, async t
   let niaTeam;
 
   await t.test("the invite lets one person in, once, as a member", async () => {
-    assert.equal((await nia("POST", `${path}/accept`)).status, 302);
+    assert.equal((await nia("POST", `${path}/accept`)).status, 303);
     assert.deepEqual((await (await nia("GET", "/api/me")).json()).projects, [{ name: "team", role: "member" }]);
     const max = await signIn("max"), late = await max("POST", `${path}/accept`);
     assert.equal(late.status, 404);
@@ -98,7 +98,7 @@ test("two people share one room and nothing else", { timeout: 180_000 }, async t
     const home = await (await nia("GET", "/")).text();
     assert.ok(home.includes("team") && !home.includes("alpha"));
     const page = await nia("GET", "/p/alpha");
-    assert.ok(page.status >= 400, `page ${page.status}`); assert.ok(!(await page.text()).includes("alpha-only plan"));
+    assert.equal(page.status, 302); assert.equal(new URL(page.headers.get("location")).pathname, "/login");
     for (const [method, target] of [["GET", "/p/alpha/api/log"], ["GET", "/p/alpha/api/who"], ["GET", "/p/alpha/api/inbox"], ["GET", "/api/projects/alpha/members"]]) assert.equal((await nia(method, target)).status, 401, target);
     assert.equal((await nia("POST", "/p/alpha/api/msg", { to: "*", text: "hello" })).status, 401);
     assert.equal((await nia("POST", "/api/projects/alpha/invites", {})).status, 401);
