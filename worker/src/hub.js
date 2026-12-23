@@ -392,16 +392,16 @@ export class Hub {
     const headers = new Headers({ location: body.other ? `/p/${encodeURIComponent(data.project)}` : claudeInstallLink(this.host(origin), data.project, data.about) });
     headers.append("set-cookie", roomHint(data.project));
     if (data.state === "open") {
-      // Read again: another request may have taken the link while this one was waiting. From here to the update nothing waits
-      // on anything outside this object.
-      const row = sql.exec("SELECT * FROM invites WHERE hash=?", data.hash).toArray()[0];
-      let user = data.auth?.user || null, fresh = false;
+      // Read again after every wait: another request may have taken the link meanwhile.
+      const read = () => sql.exec("SELECT * FROM invites WHERE hash=?", data.hash).toArray()[0];
+      let row = read(), user = data.auth?.user || null, fresh = false;
       if (!user || row.taken_by !== user.id) {
         if (row.taken_by) { if (row.connected || row.revoked || !this.canReenter(row, data.auth)) return redirect(`/join/${encodeURIComponent(code)}`); user = this.user(row.taken_by); fresh = true; }
         else {
-          if (!user) { user = await this.identify("guest", data.hash, { name: row.guest, suggested: handleFrom(row.guest) || "guest" }); fresh = true; }
+          if (!user) { user = await this.identify("guest", data.hash, { name: row.guest, suggested: handleFrom(row.guest) || "guest" }); fresh = true; row = read(); }
+          if (row.revoked || (row.taken_by && row.taken_by !== user.id)) return redirect(`/join/${encodeURIComponent(code)}`);
           sql.exec("UPDATE invites SET taken_by=?,uses=1 WHERE hash=?", user.id, data.hash);
-          sql.exec("INSERT INTO memberships(project,user_id,role,joined) VALUES(?,?,?,?)", row.project, user.id, row.role, Date.now());
+          sql.exec("INSERT OR IGNORE INTO memberships(project,user_id,role,joined) VALUES(?,?,?,?)", row.project, user.id, row.role, Date.now());
           await this.syncMember(row.project, user.id, user.handle, row.role);
         }
       }

@@ -100,6 +100,15 @@ test("a guest cannot make rooms or links, and only an owner can invite to a room
   assert.equal((await link(sam)).project, "print-orders-2");
 });
 
+test("people who press at the same moment: one person gets in, never two", async () => {
+  const { sql, signIn, browser } = hub(), sam = await signIn("Sam Levi"), ben = await signIn("Ben Oz"), max = await signIn("Max Bar");
+  for (const order of [[browser(), ben], [ben, browser()], [ben, max], [browser(), browser()]]) {
+    const made = await link(sam), pressed = await Promise.all(order.map(who => who("POST", `${made.path}/connect`)));
+    assert.ok(pressed.every(item => item.status === 303 || item.status === 302), JSON.stringify(pressed));
+    assert.equal(sql.exec("SELECT count(*) AS n FROM memberships WHERE project=? AND role='member'", made.project).toArray()[0].n, 1);
+  }
+});
+
 test("another site cannot sign a browser in with a link", async () => {
   const { signIn, browser } = hub(), made = await link(await signIn("Sam Levi"));
   for (const origin of ["https://evil.example", "null", ""]) assert.equal((await browser()("POST", `${made.path}/connect`, null, { origin })).status, 403);
