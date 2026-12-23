@@ -109,7 +109,7 @@ for (const native of [true, false]) test(`the watcher batches, skips folders, ho
   const watcher = startWatch({ dir, native, writeMarker: marker, debounceMs: 700, api: { claims: async () => ({ claims }), send: async body => { sent.push(body); } } });
   t.after(() => watcher.close());
   // macOS starts delivering events some time after watch() returns: write an unclaimed file until the watcher sees one.
-  for (let i = 0; i < 25 && !checked.has("probe.txt"); i++) { writeFileSync(path.join(dir, "probe.txt"), String(i)); await sleep(400); }
+  for (let i = 0; i < 10 && !checked.has("probe.txt"); i++) { writeFileSync(path.join(dir, "probe.txt"), String(i)); await sleep(1000); }
   assert.ok(checked.has("probe.txt"), "watcher never saw a write");
   writeFileSync(path.join(dir, "src", "a.js"), "a"); writeFileSync(path.join(dir, "src", "b.js"), "b"); writeFileSync(path.join(dir, "README.md"), "r");
   await waitFor(() => sent.length, 5000, "report");
