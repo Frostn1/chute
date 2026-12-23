@@ -100,13 +100,15 @@ test("a guest cannot make rooms or links, and only an owner can invite to a room
   assert.equal((await link(sam)).project, "print-orders-2");
 });
 
-test("people who press at the same moment: one person gets in, never two", async () => {
-  const { sql, signIn, browser } = hub(), sam = await signIn("Sam Levi"), ben = await signIn("Ben Oz"), max = await signIn("Max Bar");
-  for (const order of [[browser(), ben], [ben, browser()], [ben, max], [browser(), browser()]]) {
-    const made = await link(sam), pressed = await Promise.all(order.map(who => who("POST", `${made.path}/connect`)));
-    assert.ok(pressed.every(item => item.status === 303 || item.status === 302), JSON.stringify(pressed));
-    assert.equal(sql.exec("SELECT count(*) AS n FROM memberships WHERE project=? AND role='member'", made.project).toArray()[0].n, 1);
-  }
+test("two people press at the same moment: one gets in, never both", async () => {
+  const { it, sql, signIn, browser } = hub(), sam = await signIn("Sam Levi"), ben = await signIn("Ben Oz"), nia = browser(), made = await link(sam);
+  // Ben's press lands while the guest account for the other browser is still being made.
+  const identify = it.identify.bind(it);
+  it.identify = async (...args) => { const user = await identify(...args); if (args[0] === "guest") await ben("POST", `${made.path}/connect`); return user; };
+  assert.equal((await nia("POST", `${made.path}/connect`)).to, made.path, "the slower one is told the link is used");
+  const members = sql.exec("SELECT u.handle FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.project=? AND m.role='member'", made.project).toArray();
+  assert.deepEqual(members.map(item => item.handle), ["ben"]);
+  assert.equal((await nia("GET", "/api/me")).status, 401);
 });
 
 test("another site cannot sign a browser in with a link", async () => {
