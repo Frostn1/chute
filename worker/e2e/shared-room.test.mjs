@@ -47,13 +47,13 @@ async function signIn(name) {
 }
 
 // The path a remote MCP client takes: register, send its person to the consent page, trade the code for a token.
-async function connect(browser, project, agent, { room = project } = {}) {
+async function connect(browser, project, agent) {
   const client = await (await fetch(`${HOST}/oauth/register`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ client_name: "claude", redirect_uris: [CALLBACK], token_endpoint_auth_method: "none", grant_types: ["authorization_code", "refresh_token"], response_types: ["code"] }) })).json();
   assert.ok(client.client_id, JSON.stringify(client));
-  const verifier = random() + random(), challenge = createHash("sha256").update(verifier).digest("base64url"), resource = `${HOST}/mcp/${room}`;
+  const verifier = random() + random(), challenge = createHash("sha256").update(verifier).digest("base64url"), resource = `${HOST}/mcp`;
   const query = new URLSearchParams({ response_type: "code", client_id: client.client_id, redirect_uri: CALLBACK, scope: "pipe", state: "s", code_challenge: challenge, code_challenge_method: "S256", resource });
   const page = await browser("GET", `/authorize?${query}`), text = await page.text();
-  assert.equal(page.status, 200, text);
+  assert.equal(page.status, 200, page.headers.get("location") || text);
   const oauthRequest = text.match(/name="oauth_request"[^>]*value="([^"]+)"/)?.[1];
   assert.ok(oauthRequest, "consent page carries the request");
   const approved = await browser("POST", "/authorize", { oauth_request: oauthRequest, project, agent, decision: "approve" }, "application/x-www-form-urlencoded");
