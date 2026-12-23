@@ -105,20 +105,21 @@ for (const native of [true, false]) test(`the watcher batches, skips folders, ho
   t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   const sent = [], claims = [{ id: 7, agent: "codex-1", task: "parser", files: ["src"] }];
   const checked = new Set(), marker = file => { checked.add(path.basename(file)); return path.join(markers, path.basename(file)); };
-  const watcher = startWatch({ dir, native, writeMarker: marker, debounceMs: 200, api: { claims: async () => ({ claims }), send: async body => { sent.push(body); } } });
+  // The gap that ends a batch: macOS runners can deliver two writes made together over 200 ms apart.
+  const watcher = startWatch({ dir, native, writeMarker: marker, debounceMs: 700, api: { claims: async () => ({ claims }), send: async body => { sent.push(body); } } });
   t.after(() => watcher.close());
   // macOS starts delivering events some time after watch() returns: write an unclaimed file until the watcher sees one.
   for (let i = 0; i < 25 && !checked.has("probe.txt"); i++) { writeFileSync(path.join(dir, "probe.txt"), String(i)); await sleep(400); }
   assert.ok(checked.has("probe.txt"), "watcher never saw a write");
   writeFileSync(path.join(dir, "src", "a.js"), "a"); writeFileSync(path.join(dir, "src", "b.js"), "b"); writeFileSync(path.join(dir, "README.md"), "r");
   await waitFor(() => sent.length, 5000, "report");
-  await sleep(500);
+  await sleep(1000);
   assert.equal(sent.length, 1);
   assert.match(sent[0].text, /src\/a\.js \(claimed by codex-1 #7: parser\); src\/b\.js \(claimed by codex-1 #7: parser\)$/);
   assert.doesNotMatch(sent[0].text, /README|claimed by codex-1 #7: parser\); src \(/);
   // Same file again within a minute: quiet. A file whose hook marker is fresh: quiet.
   writeFileSync(path.join(dir, "src", "a.js"), "a2"); writeFileSync(marker("c.js"), ""); writeFileSync(path.join(dir, "src", "c.js"), "c");
-  await sleep(800);
+  await sleep(1500);
   assert.equal(sent.length, 1);
   // A stale marker (an old hook write) does not hide a new write.
   writeFileSync(marker("d.js"), ""); const old = new Date(Date.now() - 60_000); utimesSync(marker("d.js"), old, old);
