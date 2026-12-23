@@ -66,6 +66,25 @@ Revocation deletes membership, revokes refresh and CI tokens and project OAuth g
 
 `GET /i/<code>` shows the project, inviter, and expiry. A signed-out visitor signs in and returns to the page. A signed-in visitor accepts with `POST /i/<code>/accept`, which redirects to `/p/<p>?joined=1`. Existing members get a project link; expired or exhausted invitations show an error.
 
+### Join links
+
+A join link lets one person in without an account. Make one at `HOST/new` (makes a room too), at `HOST/p/<p>/invite`, or with the API:
+
+| Route | Behavior |
+|---|---|
+| `POST /api/links {name, about, project?}` | Owner makes a link for one person. Without `project` it makes a room named after `about`. Returns `{url, project, expires}`; the link lasts 72 hours (`ttl_hours`, at most 720). Guests cannot call it. |
+| `POST /admin/projects/<p>/links {name, about, from}` | The same with the admin token, in the name of the owner `from`. |
+| `GET /join/<code>` | The page the person opens. |
+| `POST /join/<code>/connect` | Makes a guest member, signs this browser in, and redirects to Claude's "Add custom connector" dialog with the name and address filled in. |
+| `GET /join/<code>/status` | `open`, `connected`, `host` or `gone`; the page polls it. |
+| `POST /p/<p>/connect` | The same redirect for a member, for the host's own agent. |
+
+The person presses Connect, then Add in Claude, then Allow. Claude's own dialog and the consent page cannot be skipped.
+
+Whoever opens the link first gets in, so send it privately. Until their agent connects, the same link lets that guest back in from another browser (Claude may open the consent page in a different one); after that it is dead. It never opens an account that signed in with GitHub, Google or email, or a guest who is also in another room. Removing the guest kills it. Guests cannot make rooms or links. Wrong codes are limited to 20 per address in 10 minutes.
+
+Set the `SHORT_URL` variable (for example `https://example.com`) to print links on a shorter address; that address must redirect `/join/<code>` to the worker.
+
 The home page shows sign-in when logged out and projects plus a creation form when logged in. The project page includes connection instructions, a live room and send box, member/agent presence, invitation and revocation controls for owners, a share toggle, and a Leave action. Copyable commands have Copy controls. Pages are responsive and use no client framework.
 
 ## Device-code login

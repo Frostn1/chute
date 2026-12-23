@@ -1,4 +1,5 @@
-import { handleFrom, randomToken, sha256hex, signAccess, timingSafeEqual, userCode, verifyAccess } from "./tokens.js";
+import { claudeInstallLink } from "./install.js";
+import { handleFrom, joinCode, randomToken, sha256hex, signAccess, timingSafeEqual, userCode, verifyAccess } from "./tokens.js";
 
 const NAME = /^[a-z0-9][a-z0-9._-]{0,39}$/;
 const HANDLE = /^[a-z0-9][a-z0-9-]*$/;
@@ -42,6 +43,11 @@ const id16 = () => {
   return [...bytes].map(byte => byte.toString(16).padStart(2, "0")).join("");
 };
 
+const oneLine = (value, max) => String(value ?? "").replace(/[\u0000-\u001f\u007f\s]+/g, " ").trim().slice(0, max).trim();
+const firstName = user => oneLine(user?.name || user?.handle || "Someone", 40).split(" ")[0];
+// Which room the next consent page is about: a remote MCP client asks for /mcp, not for one room.
+const roomHint = project => `chute_room=${encodeURIComponent(project)}; Path=/authorize; Max-Age=900; HttpOnly; Secure; SameSite=Lax`;
+
 const base64url = bytes => {
   let binary = "";
   for (const byte of bytes) binary += String.fromCharCode(byte);
@@ -69,6 +75,11 @@ export class Hub {
     sql.exec("CREATE TABLE IF NOT EXISTS refresh(hash TEXT PRIMARY KEY, user_id TEXT, project TEXT, agent TEXT, client TEXT, created INTEGER, last_used INTEGER, revoked INTEGER, ci INTEGER DEFAULT 0)");
     sql.exec("CREATE TABLE IF NOT EXISTS email_sends(email TEXT, ts INTEGER)");
     sql.exec("CREATE INDEX IF NOT EXISTS email_sends_email_ts ON email_sends(email,ts)");
+    sql.exec("CREATE TABLE IF NOT EXISTS join_misses(ip TEXT, ts INTEGER)");
+    const add = (table, column, type) => { if (!sql.exec(`PRAGMA table_info(${table})`).toArray().some(row => row.name === column)) sql.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`); };
+    add("projects", "title", "TEXT");
+    // Join links: who it is for, who took it, and whether their agent has connected (then the link is dead).
+    add("invites", "guest", "TEXT"); add("invites", "taken_by", "TEXT"); add("invites", "connected", "INTEGER");
   }
 
   async fetch(request) {
@@ -92,6 +103,14 @@ export class Hub {
     if (path === "/device/deny" && method === "POST") return this.deviceDecision(request, false);
     const inviteAccept = path.match(/^\/i\/([^/]+)\/accept$/);
     if (inviteAccept && method === "POST") return this.acceptInvite(request, inviteAccept[1]);
+    const join = path.match(/^\/join\/([^/]+)\/(connect|status)$/);
+    if (join && join[2] === "connect" && method === "POST") return this.joinConnect(request, join[1], url.origin);
+    if (join && join[2] === "status" && method === "GET") { const data = await this.joinData(request, join[1]); return json({ state: data.state }, data.state === "slow" ? 429 : 200); }
+    if (path === "/api/links" && method === "POST") return this.createLink(request, url.origin);
+    const connect = path.match(/^\/p\/([^/]+)\/connect$/);
+    if (connect && method === "POST") return this.memberConnect(request, connect[1], url.origin);
+    const adminLink = path.match(/^\/admin\/projects\/([^/]+)\/links$/);
+    if (adminLink && method === "POST") return this.adminCreateLink(request, adminLink[1], url.origin);
     const members = path.match(/^\/api\/projects\/([^/]+)\/members$/);
     if (members && method === "GET") return this.projectMembers(request, members[1]);
     const invite = path.match(/^\/api\/projects\/([^/]+)\/invites$/);
@@ -279,20 +298,126 @@ export class Hub {
     return { user: { id: user.id, handle: user.handle, email: user.email, name: user.name }, projects };
   }
 
+  homeData(user) {
+    const data = this.meData(user), row = name => this.ctx.storage.sql.exec("SELECT p.title,u.id,u.name,u.handle FROM projects p LEFT JOIN users u ON u.id=p.created_by WHERE p.name=?", name).toArray()[0];
+    return { ...data, projects: data.projects.map(project => { const item = row(project.name); return { ...project, title: item.title, owner: item.id && item.id !== user.id ? firstName(item) : null }; }) };
+  }
+
   async createProject(request) {
     const auth = await this.auth(request);
     if (!auth) return json({ error: "unauthorized" }, 401);
+    if (this.isGuest(auth.user.id)) return json({ error: "sign in with an account to make a room" }, 403);
     const body = await requestBody(request), name = String(body?.name || "");
     if (!NAME.test(name)) return json({ error: "invalid project name" }, 400);
-    const sql = this.ctx.storage.sql, now = Date.now();
-    if (sql.exec("SELECT 1 FROM projects WHERE name=?", name).toArray()[0]) return json({ error: "project exists" }, 409);
-    sql.exec("INSERT INTO projects(name,created,created_by,test_signin,bridge,share_hash) VALUES(?,?,?,0,NULL,NULL)", name, now, auth.user.id);
-    sql.exec("INSERT INTO memberships(project,user_id,role,joined) VALUES(?,?,?,?)", name, auth.user.id, "owner", now);
-    await this.syncMember(name, auth.user.id, auth.user.handle, "owner");
-    await this.space(name, "/internal/config", { method: "POST", body: JSON.stringify({ project: name }) });
+    if (!await this.makeProject(name, auth.user)) return json({ error: "project exists" }, 409);
     if ((request.headers.get("accept") || "").includes("text/html") || !(request.headers.get("content-type") || "").includes("application/json")) return redirect(`/p/${encodeURIComponent(name)}`);
     return json({ name, role: "owner" }, 201);
   }
+
+  async makeProject(name, user, title = null) {
+    const sql = this.ctx.storage.sql, now = Date.now();
+    if (sql.exec("SELECT 1 FROM projects WHERE name=?", name).toArray()[0]) return false;
+    sql.exec("INSERT INTO projects(name,created,created_by,test_signin,bridge,share_hash,title) VALUES(?,?,?,0,NULL,NULL,?)", name, now, user.id, title);
+    sql.exec("INSERT INTO memberships(project,user_id,role,joined) VALUES(?,?,?,?)", name, user.id, "owner", now);
+    await this.syncMember(name, user.id, user.handle, "owner");
+    await this.space(name, "/internal/config", { method: "POST", body: JSON.stringify({ project: name }) });
+    return true;
+  }
+
+  // ---- Join links: one short link lets one person in without an account. ----
+
+  isGuest(userId) { return !!this.ctx.storage.sql.exec("SELECT 1 FROM identities WHERE provider='guest' AND user_id=?", userId).toArray()[0]; }
+  host(origin) { return String(this.env.PUBLIC_URL || origin).replace(/\/+$/, ""); }
+
+  async makeLink(project, creatorId, body, origin) {
+    const guest = oneLine(body?.name, 40), about = oneLine(body?.about, 60), ttl = Number(body?.ttl_hours ?? 72), sql = this.ctx.storage.sql;
+    if (!guest) return json({ error: "say who the link is for" }, 400);
+    if (!Number.isFinite(ttl) || ttl <= 0 || ttl > 720) return json({ error: "invalid ttl_hours" }, 400);
+    if (about) sql.exec("UPDATE projects SET title=? WHERE name=?", about, project);
+    const code = joinCode(), expires = Date.now() + ttl * 3_600_000;
+    sql.exec("INSERT INTO invites(hash,project,role,created_by,created,expires,max_uses,uses,revoked,label,guest) VALUES(?,?,'member',?,?,?,1,0,0,?,?)", await sha256hex(code), project, creatorId, Date.now(), expires, guest, guest);
+    return json({ url: `${String(this.env.SHORT_URL || this.host(origin)).replace(/\/+$/, "")}/join/${code}`, project, expires });
+  }
+
+  async createLink(request, origin) {
+    const body = await requestBody(request) || {}, project = body.project ? String(body.project) : null, auth = await this.auth(request, project);
+    if (!auth) return json({ error: "unauthorized" }, 401);
+    if (this.isGuest(auth.user.id)) return json({ error: "sign in with an account to make a room" }, 403);
+    if (project) return auth.member.role === "owner" ? this.makeLink(project, auth.user.id, body, origin) : json({ error: "forbidden" }, 403);
+    if (!oneLine(body.name, 40)) return json({ error: "say who the link is for" }, 400);
+    const about = oneLine(body.about, 60), base = (handleFrom(about.replaceAll("@", " ")) || `with-${handleFrom(body.name) || "guest"}`).slice(0, 30).replace(/-+$/, "");
+    let name = base;
+    for (let number = 2; !await this.makeProject(name, auth.user, about || null); number++) name = `${base}-${number}`;
+    return this.makeLink(name, auth.user.id, body, origin);
+  }
+
+  async adminCreateLink(request, project, origin) {
+    if (!this.adminAuth(request)) return json({ error: "unauthorized" }, 401);
+    const body = await requestBody(request) || {};
+    const owner = this.ctx.storage.sql.exec("SELECT m.user_id FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.project=? AND m.role='owner' AND u.handle=?", project, String(body.from || "")).toArray()[0];
+    return owner ? this.makeLink(project, owner.user_id, body, origin) : json({ error: "from must be an owner of this project" }, 400);
+  }
+
+  // open: the link still works here. connected: this browser's person is in. host: a member of the room opened it.
+  async joinData(request, code) {
+    const ip = request.headers.get("cf-connecting-ip") || "", sql = this.ctx.storage.sql, now = Date.now(), auth = await this.auth(request), hash = await sha256hex(code.toLowerCase());
+    sql.exec("DELETE FROM join_misses WHERE ts<?", now - 600_000);
+    if (ip && sql.exec("SELECT count(*) AS n FROM join_misses WHERE ip=?", ip).toArray()[0].n >= 20) return { state: "slow" };
+    const row = sql.exec("SELECT i.*,p.title FROM invites i JOIN projects p ON p.name=i.project WHERE i.hash=? AND i.guest IS NOT NULL", hash).toArray()[0];
+    if (!row) { if (ip) sql.exec("INSERT INTO join_misses(ip,ts) VALUES(?,?)", ip, now); return { state: "gone" }; }
+    const member = auth ? this.membership(row.project, auth.user.id) : null, mine = !!member && row.taken_by === auth.user.id;
+    const data = { hash, row, auth, project: row.project, about: row.title || row.project, guest: row.guest, from: firstName(this.user(row.created_by)) };
+    if (row.revoked) return { state: "gone" };
+    if (member && !mine) return { ...data, state: "host" };
+    if (row.connected) return mine ? { ...data, state: "connected" } : { state: "gone" };
+    if (row.expires <= now) return { state: "gone" };
+    if (row.taken_by && !mine && !this.canReenter(row, auth)) return { state: "gone" };
+    return { ...data, state: "open" };
+  }
+
+  // Claude may open the consent page in another browser, so until an agent connects the same link lets its guest back in.
+  // Only a guest that this link made and that is in no other room: a link never opens someone's real account.
+  canReenter(row, auth) {
+    const sql = this.ctx.storage.sql;
+    return (!auth || this.isGuest(auth.user.id)) && !!sql.exec("SELECT 1 FROM identities WHERE provider='guest' AND sub=? AND user_id=?", row.hash, row.taken_by).toArray()[0]
+      && sql.exec("SELECT count(*) AS n FROM memberships WHERE user_id=?", row.taken_by).toArray()[0].n === 1;
+  }
+
+  async joinConnect(request, code, origin) {
+    // Without a cookie the worker's own origin check does not apply, and this signs the browser in.
+    if (request.headers.get("origin") !== origin) return json({ error: "forbidden" }, 403);
+    const body = await requestBody(request) || {}, data = await this.joinData(request, code), sql = this.ctx.storage.sql;
+    if (data.state === "gone" || data.state === "slow") return redirect(`/join/${encodeURIComponent(code)}`);
+    if (data.state === "host") return redirect(`/p/${encodeURIComponent(data.project)}/connect`);
+    const headers = new Headers({ location: body.other ? `/p/${encodeURIComponent(data.project)}` : claudeInstallLink(this.host(origin), data.project, data.about) });
+    headers.append("set-cookie", roomHint(data.project));
+    if (data.state === "open") {
+      // Read again: another request may have taken the link while this one was waiting. From here to the update nothing waits
+      // on anything outside this object.
+      const row = sql.exec("SELECT * FROM invites WHERE hash=?", data.hash).toArray()[0];
+      let user = data.auth?.user || null, fresh = false;
+      if (!user || row.taken_by !== user.id) {
+        if (row.taken_by) { if (row.connected || row.revoked || !this.canReenter(row, data.auth)) return redirect(`/join/${encodeURIComponent(code)}`); user = this.user(row.taken_by); fresh = true; }
+        else {
+          if (!user) { user = await this.identify("guest", data.hash, { name: row.guest, suggested: handleFrom(row.guest) || "guest" }); fresh = true; }
+          sql.exec("UPDATE invites SET taken_by=?,uses=1 WHERE hash=?", user.id, data.hash);
+          sql.exec("INSERT INTO memberships(project,user_id,role,joined) VALUES(?,?,?,?)", row.project, user.id, row.role, Date.now());
+          await this.syncMember(row.project, user.id, user.handle, row.role);
+        }
+      }
+      if (fresh) headers.append("set-cookie", (await this.sessionResponse(user, "/")).headers.get("set-cookie"));
+    }
+    return new Response(null, { status: 303, headers });
+  }
+
+  async memberConnect(request, project, origin) {
+    const auth = await this.auth(request, project);
+    if (!auth) return redirect(`/login?next=${encodeURIComponent(`/p/${project}/connect`)}`);
+    const title = this.ctx.storage.sql.exec("SELECT title FROM projects WHERE name=?", project).toArray()[0]?.title;
+    return redirect(claudeInstallLink(this.host(origin), project, title), { "set-cookie": roomHint(project) });
+  }
+
+  markConnected(project, userId) { this.ctx.storage.sql.exec("UPDATE invites SET connected=1 WHERE project=? AND taken_by=?", project, userId); }
 
   async projectMembers(request, project) {
     const auth = await this.auth(request, project);
@@ -371,6 +496,7 @@ export class Hub {
     if (role === "owner" && sql.exec("SELECT count(*) AS n FROM memberships WHERE project=? AND role='owner'", project).toArray()[0].n <= 1) return { error: "the last owner cannot be removed" };
     sql.exec("DELETE FROM memberships WHERE project=? AND user_id=?", project, userId);
     sql.exec("UPDATE refresh SET revoked=1 WHERE project=? AND user_id=?", project, userId);
+    sql.exec("UPDATE invites SET revoked=1 WHERE project=? AND taken_by=?", project, userId);
     try { await this.space(project, "/internal/revoke", { method: "POST", body: JSON.stringify({ user_id: userId }) }); } catch {}
     return { ok: true, user_id: userId, project };
   }
@@ -445,6 +571,7 @@ export class Hub {
     const agent = this.agentName(auth.user.handle, row.as_name);
     if (!agent) return json({ error: "invalid agent name" }, 400);
     this.ctx.storage.sql.exec("UPDATE device SET project=?,status='approved',user_id=?,agent=? WHERE user_code=?", project, auth.user.id, agent, code);
+    this.markConnected(project, auth.user.id);
     return redirect(`/device?code=${code}`);
   }
 
@@ -517,8 +644,10 @@ export class Hub {
   async internal(request, url) {
     if (url.pathname === "/_resolve") return this.resolve(request, url.searchParams.get("p") || "", url.searchParams.get("share") || "");
     if (url.pathname === "/_page/login") return json({ config: this.authConfig(), testProject: await this.testProjectFor(url.searchParams.get("next") || "/") });
-    if (url.pathname === "/_page/home") { const auth = await this.auth(request); return json(auth ? this.meData(auth.user) : { user: null, projects: [] }); }
+    if (url.pathname === "/_page/home") { const auth = await this.auth(request); return json(auth ? this.homeData(auth.user) : { user: null, projects: [] }); }
     if (url.pathname === "/_page/invite") return json(await this.inviteData(request, url.searchParams.get("code") || ""));
+    if (url.pathname === "/_page/join") { const { state, project, about, guest, from } = await this.joinData(request, url.searchParams.get("code") || ""); return json({ state, project, about, guest, from }); }
+    if (url.pathname === "/_connected") { this.markConnected(url.searchParams.get("p") || "", url.searchParams.get("user") || ""); return json({ ok: true }); }
     if (url.pathname === "/_page/project") return this.projectData(request, url.searchParams.get("p") || "");
     if (url.pathname === "/_page/device") return json(await this.deviceData(request, url.searchParams.get("code") || ""));
     if (url.pathname === "/_page/share") return this.shareData(url.searchParams.get("p") || "", url.searchParams.get("code") || "");
@@ -550,7 +679,7 @@ export class Hub {
   async projectData(request, project) {
     const auth = await this.auth(request, project);
     if (!auth) return json({ error: "unauthorized" }, 401);
-    const row = this.ctx.storage.sql.exec("SELECT name,created,created_by,test_signin,share_hash FROM projects WHERE name=?", project).toArray()[0];
+    const row = this.ctx.storage.sql.exec("SELECT name,title,created,created_by,test_signin,share_hash FROM projects WHERE name=?", project).toArray()[0];
     if (!row) return json({ error: "not found" }, 404);
     const members = await this.memberRows(project), ownerCount = members.filter(member => member.role === "owner").length;
     return json({ user: auth.user, role: auth.member.role, project: row, members, ownerCount });

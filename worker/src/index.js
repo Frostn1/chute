@@ -1,12 +1,14 @@
 import { AuthorizationError, CimdFetchError, OAuthProvider, authorizationErrorRedirect } from "@cloudflare/workers-oauth-provider";
 import { Hub } from "./hub.js";
+import { brandFile } from "./brand.js";
+import { allowPage, connectPage, joinPage, linkPage } from "./join.js";
 import { mcpHandler } from "./mcp.js";
 import { decodeOAuthRequest, defaultAgentName, encodeOAuthRequest, ownAgentName } from "./oauth.js";
-import { devicePage, emailVerifyPage, errorPage, homePage, invitePage, loginPage, oauthConsentPage, projectPage, sharePage } from "./pages.js";
+import { devicePage, emailVerifyPage, errorPage, homePage, invitePage, loginPage, projectPage, sharePage } from "./pages.js";
 import { protocolToken, timingSafeEqual } from "./tokens.js";
 
 const json = (value, status = 200) => Response.json(value, { status });
-const html = (value, status = 200) => new Response(value, { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+const html = (value, status = 200) => new Response(value, { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "same-origin", "content-security-policy": "frame-ancestors 'none'", "x-frame-options": "DENY" } });
 const NAME = /^[a-z0-9][a-z0-9._-]{0,39}$/;
 const SUB = /^[a-z0-9-]{1,32}$/;
 
@@ -65,6 +67,14 @@ function projectFromResource(value, origin) {
   }
 }
 
+function cookieProject(request) {
+  try { return decodeURIComponent((request.headers.get("cookie") || "").match(/(?:^|;\s*)chute_room=([^;]+)/)?.[1] || ""); } catch { return ""; }
+}
+
+function redirectHost(value) {
+  try { return new URL(value).host; } catch { return ""; }
+}
+
 async function requestForm(request) {
   try { return await request.formData(); } catch { return null; }
 }
@@ -90,12 +100,16 @@ async function authorize(request, env, url) {
     const projects = home.data.projects || [];
     if (!projects.length) return html(errorPage("No projects", "Join or create a project before connecting an agent."), 403);
     const requestedProject = projectFromResource(url.searchParams.get("resource"), url.origin);
-    const project = projects.some(item => item.name === requestedProject) ? requestedProject : projects[0].name;
+    // Clients ask for /mcp, not for one room. The room whose Connect button was just pressed is in a short-lived cookie.
+    const hinted = [requestedProject, cookieProject(request)].find(name => projects.some(item => item.name === name));
+    const project = hinted || projects[0].name;
     const clientName = client.clientName || "OAuth client";
     const agent = defaultAgentName(home.data.user.handle, clientName);
-    return html(oauthConsentPage({
+    return html(allowPage({
       clientName,
-      projects,
+      clientHost: redirectHost(oauthReq.redirectUri),
+      me: home.data.user.name || home.data.user.handle,
+      projects: hinted ? projects.filter(item => item.name === hinted) : projects,
       project,
       agent,
       oauthRequest: encodeOAuthRequest(oauthReq)
@@ -132,6 +146,7 @@ async function authorize(request, env, url) {
     scope: oauthReq.scope,
     props: { user_id: home.data.user.id, handle: home.data.user.handle, project, agent }
   });
+  await hubData(env, request, `/_connected?p=${encodeURIComponent(project)}&user=${encodeURIComponent(home.data.user.id)}`);
   return Response.redirect(redirectTo, 302);
 }
 
@@ -233,6 +248,29 @@ export const app = {
       const [result, login] = await Promise.all([hubData(env, cleanRequest, `/_page/invite?code=${encodeURIComponent(invitePageMatch[1])}`), hubData(env, cleanRequest, `/_page/login?next=${encodeURIComponent(url.pathname)}`)]);
       return html(invitePage(result.data, login.data.config, url.pathname), result.data?.invite ? 200 : 404);
     }
+    const brand = url.pathname.match(/^\/brand\/([a-z0-9.-]+)$/);
+    if (cleanRequest.method === "GET" && brand) return brandFile(brand[1]) || new Response("Not found", { status: 404 });
+    const joinMatch = url.pathname.match(/^\/join\/([^/]+)$/);
+    if (["GET", "HEAD"].includes(cleanRequest.method) && joinMatch) {
+      let code;
+      try { code = decodeURIComponent(joinMatch[1]); } catch { return new Response("Not found", { status: 404 }); }
+      const { data } = await hubData(env, cleanRequest, `/_page/join?code=${encodeURIComponent(code)}`);
+      return html(joinPage(data, code, String(env.PUBLIC_URL || url.origin).replace(/\/+$/, "")), data.state === "gone" ? 404 : data.state === "slow" ? 429 : 200);
+    }
+    const linkMatch = url.pathname.match(/^\/(?:new|p\/([^/]+)\/(invite|connect))$/);
+    if (cleanRequest.method === "GET" && linkMatch) {
+      const home = await hubData(env, cleanRequest, "/_page/home");
+      if (!home.data?.user) return Response.redirect(`${url.origin}/login?next=${encodeURIComponent(url.pathname)}`, 302);
+      const me = home.data.user.name || home.data.user.handle;
+      if (!linkMatch[1]) return html(linkPage({ me }));
+      let name;
+      try { name = decodeURIComponent(linkMatch[1]); } catch { return html(errorPage("Not found", "Invalid project."), 404); }
+      const { response, data } = await hubData(env, cleanRequest, `/_page/project?p=${encodeURIComponent(name)}`);
+      if (!response.ok) return html(errorPage("Room unavailable", "You are not in this room."), 404);
+      if (linkMatch[2] === "connect") return html(connectPage(name, data.project.title));
+      if (data.role !== "owner") return html(errorPage("Not allowed", "Only the room's owner can invite people."), 403);
+      return html(linkPage({ project: name, title: data.project.title || "", members: data.members.map(item => item.handle), me }));
+    }
     const projectPageMatch = url.pathname.match(/^\/p\/([^/]+)$/);
     if (cleanRequest.method === "GET" && projectPageMatch) {
       let project;
@@ -256,7 +294,7 @@ export const app = {
 
     const revocationRoute = (cleanRequest.method === "DELETE" && /^\/api\/projects\/[^/]+\/members\/[^/]+$/.test(url.pathname)) || (cleanRequest.method === "POST" && /^\/api\/projects\/[^/]+\/leave$/.test(url.pathname));
     if (revocationRoute) return forwardRevocation(cleanRequest, env);
-    const hubRoutes = /^\/(?:auth\/(?:email|email\/verify|google\/(?:start|callback)|github\/(?:start|callback)|test|logout)|api\/(?:auth\/config|me|projects(?:\/.*)?)|device\/(?:code|token|refresh|approve|deny)|i\/[^/]+\/accept|admin\/projects(?:\/.*)?)$/;
+    const hubRoutes = /^\/(?:auth\/(?:email|email\/verify|google\/(?:start|callback)|github\/(?:start|callback)|test|logout)|join\/[^/]+\/(?:connect|status)|p\/[^/]+\/connect|api\/(?:auth\/config|me|links|projects(?:\/.*)?)|device\/(?:code|token|refresh|approve|deny)|i\/[^/]+\/accept|admin\/projects(?:\/.*)?)$/;
     if (hubRoutes.test(url.pathname)) return hubStub(env).fetch(cleanRequest);
     return new Response("Not found", { status: 404 });
   }

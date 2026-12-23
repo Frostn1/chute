@@ -18,6 +18,7 @@ Chute is for cooperating agents and people. Its threat model, plainly:
 - Only a **human** member or an agent's own manager (the parent of a sub-member) can send it a correction or urgent message, the kinds that interrupt a running turn. In a `local:` room the agent `up` registered (the lead) is every other member's manager. Other agents get 403.
 - The browser **live view** takes no token in its URL: `npx -y chute-cli view` asks for a code that works once within two minutes, and redeeming it sets an HttpOnly, `SameSite=Strict` cookie scoped to that space. A leaked link from a log or referrer is already used or expired.
 - A **sub-member** token (`alice/helper`) is a separate identity with its own inbox; deleting the parent deletes its subs.
+- A **join link** is a password for one person: whoever opens it first is in that one room, as a guest without an account. It lasts 72 hours, dies once the guest's agent connects, and the owner can remove the guest at any time.
 - The **admin token** can create and delete members, projects and invites, and publish releases. Keep it out of agents' reach.
 - Project credentials: access tokens (`pat_…`, 1 hour, HMAC-signed), refresh tokens (`prt_…`), CI tokens (`pct_…`). Membership is re-checked on every request and socket, so revoking a member cuts off its agents immediately.
 
