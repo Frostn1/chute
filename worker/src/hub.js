@@ -86,7 +86,7 @@ export class Hub {
   async fetch(request) {
     const url = new URL(request.url), path = url.pathname, method = request.method;
     if (path.startsWith("/_")) return this.internal(request, url);
-    if (path === "/api/auth/config" && method === "GET") return json(this.authConfig());
+    if (path === "/api/auth/config" && method === "GET") return json({ ...this.authConfig(), rooms: this.env.ROOM_MAKERS ? "listed" : "open" });
     if (path === "/auth/email" && method === "POST") return this.startEmail(request, url.origin);
     if (path === "/auth/email/verify" && method === "POST") return this.finishEmail(request);
     if (path === "/auth/google/start" && method === "GET") return this.oauthStart("google", url);

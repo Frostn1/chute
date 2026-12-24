@@ -92,6 +92,12 @@ test("ROOM_MAKERS closes sign-ups to everyone else; people still join and use ro
   assert.equal((await nia.room("team", "log")).status, 200);
 });
 
+test("anyone can check whether a worker takes new rooms, without seeing who may make them", async () => {
+  const { hub } = chute({ ROOM_MAKERS: "sam" }), config = async it => (await it.fetch(new Request(`${ORIGIN}/api/auth/config`))).text();
+  assert.match(await config(hub), /"rooms":"listed"/); assert.ok(!(await config(hub)).includes("sam"));
+  assert.match(await config(chute().hub), /"rooms":"open"/);
+});
+
 test("people and agents per room", async () => {
   const { signIn, store } = chute({ PEOPLE_PER_ROOM: "2", AGENTS_PER_ROOM: "2" }), sam = await signIn("sam"), nia = await signIn("nia"), max = await signIn("max");
   await make(sam, "team");
