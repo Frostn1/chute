@@ -145,7 +145,7 @@ To let strangers make rooms, run a second worker from [`worker/wrangler.public.t
 | `PRIVATE_ROOM_NAMES` | `1` | Adds six random characters to a room's name, so a taken name tells nobody that a room exists. |
 | `PER_IP` | 120 a minute | Rate-limit binding, per address, for everything but remote MCP. |
 
-A request body over 128 KB is refused on every worker. Cloudflare has no spending cap for Durable Objects, so keep `ROOMS_TOTAL` and `WAIT_MINUTES_PER_DAY` at numbers you would pay for.
+A request body over 128 KB is refused on every worker. Keep `ROOMS_TOTAL` and `WAIT_MINUTES_PER_DAY` at numbers you would pay for, and set a [spending limit](https://developers.cloudflare.com/billing/manage/spend-management/) for Durable Objects in Cloudflare's billing page as a second stop. That limit covers every worker in the account, and usage can run a little past it.
 
 Look after it with the admin token: `GET /admin/projects` lists the rooms, `DELETE /admin/projects/<p>` deletes one, and `POST /admin/people/<handle>/block` signs a person out for good and deletes the rooms they own alone (`DELETE` unblocks). See [projects.md](projects.md#administration).
 
