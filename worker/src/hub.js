@@ -1,4 +1,5 @@
 import { claudeInstallLink } from "./install.js";
+import { limitValue, mayMakeRooms } from "./limits.js";
 import { handleFrom, joinCode, randomToken, sha256hex, signAccess, timingSafeEqual, userCode, verifyAccess } from "./tokens.js";
 
 const NAME = /^[a-z0-9][a-z0-9._-]{0,39}$/;
@@ -77,7 +78,7 @@ export class Hub {
     sql.exec("CREATE INDEX IF NOT EXISTS email_sends_email_ts ON email_sends(email,ts)");
     sql.exec("CREATE TABLE IF NOT EXISTS join_misses(ip TEXT, ts INTEGER)");
     const add = (table, column, type) => { if (!sql.exec(`PRAGMA table_info(${table})`).toArray().some(row => row.name === column)) sql.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`); };
-    add("projects", "title", "TEXT");
+    add("projects", "title", "TEXT"); add("projects", "checked", "INTEGER"); add("users", "blocked", "INTEGER");
     // Join links: who it is for, who took it, and whether their agent has connected (then the link is dead).
     add("invites", "guest", "TEXT"); add("invites", "taken_by", "TEXT"); add("invites", "connected", "INTEGER");
   }
@@ -117,6 +118,8 @@ export class Hub {
     if (invite && method === "POST") return this.createInvite(request, invite[1]);
     const remove = path.match(/^\/api\/projects\/([^/]+)\/members\/([^/]+)$/);
     if (remove && method === "DELETE") return this.removeMember(request, remove[1], remove[2]);
+    const own = path.match(/^\/api\/projects\/([^/]+)$/);
+    if (own && method === "DELETE") return this.ownerDelete(request, own[1]);
     const leave = path.match(/^\/api\/projects\/([^/]+)\/leave$/);
     if (leave && method === "POST") return this.leaveProject(request, leave[1]);
     const share = path.match(/^\/api\/projects\/([^/]+)\/share$/);
@@ -124,12 +127,16 @@ export class Hub {
     const ci = path.match(/^\/api\/projects\/([^/]+)\/ci-token$/);
     if (ci && method === "POST") return this.ciToken(request, ci[1]);
     if (path === "/admin/projects" && method === "POST") return this.adminProject(request);
+    if (path === "/admin/projects" && method === "GET") return this.adminList(request);
+    const block = path.match(/^\/admin\/people\/([^/]+)\/block$/);
+    if (block && ["POST", "DELETE"].includes(method)) return this.adminBlock(request, block[1], method === "POST");
     const adminInvite = path.match(/^\/admin\/projects\/([^/]+)\/invites$/);
     if (adminInvite && method === "POST") return this.adminInvite(request, adminInvite[1], url.origin);
     const adminLog = path.match(/^\/admin\/projects\/([^/]+)\/log$/);
     if (adminLog && method === "GET") { if (!this.adminAuth(request)) return json({ error: "unauthorized" }, 401); return this.space(adminLog[1], "/internal/log", { method: "GET" }); }
     const adminGet = path.match(/^\/admin\/projects\/([^/]+)$/);
     if (adminGet && method === "GET") return this.adminGet(request, adminGet[1]);
+    if (adminGet && method === "DELETE") return this.adminAuth(request) ? this.deleteResponse(adminGet[1]) : json({ error: "unauthorized" }, 401);
     return new Response("Not found", { status: 404 });
   }
 
@@ -140,6 +147,9 @@ export class Hub {
   user(id) {
     return this.ctx.storage.sql.exec("SELECT id,handle,email,name,created FROM users WHERE id=?", id).toArray()[0] || null;
   }
+
+  blocked(id) { return !!this.ctx.storage.sql.exec("SELECT 1 FROM users WHERE id=? AND blocked=1", id).toArray()[0]; }
+  count(query, ...values) { return this.ctx.storage.sql.exec(`SELECT COUNT(*) AS n FROM ${query}`, ...values).toArray()[0].n; }
 
   membership(project, userId) {
     return this.ctx.storage.sql.exec("SELECT project,user_id,role,joined FROM memberships WHERE project=? AND user_id=?", project, userId).toArray()[0] || null;
@@ -161,7 +171,7 @@ export class Hub {
         if (row) { user = { id: row.user_id, handle: row.handle, email: row.email, name: row.name, created: row.created }; type = "session"; }
       }
     }
-    if (!user) return null;
+    if (!user || this.blocked(user.id)) return null;
     const member = project ? this.membership(project, user.id) : null;
     if (project && !member) return null;
     return { user, member, agent, type };
@@ -229,6 +239,7 @@ export class Hub {
   async oauthStart(provider, url) {
     if (!this.authConfig()[provider]) return json({ error: `${provider} sign-in is unavailable` }, 404);
     const state = randomToken("os_"), verifier = randomToken("ov_"), next = safeNext(url.searchParams.get("next"));
+    this.ctx.storage.sql.exec("DELETE FROM oauth_states WHERE expires<?", Date.now());
     this.ctx.storage.sql.exec("INSERT INTO oauth_states(state,provider,verifier,next,expires) VALUES(?,?,?,?,?)", state, provider, verifier, next, Date.now() + 600_000);
     const callback = `${url.origin}/auth/${provider}/callback`;
     let target;
@@ -306,26 +317,103 @@ export class Hub {
   async createProject(request) {
     const auth = await this.auth(request);
     if (!auth) return json({ error: "unauthorized" }, 401);
-    if (this.isGuest(auth.user.id)) return json({ error: "sign in with an account to make a room" }, 403);
     const body = await requestBody(request), name = String(body?.name || "");
     if (!NAME.test(name)) return json({ error: "invalid project name" }, 400);
-    if (!await this.makeProject(name, auth.user)) return json({ error: "project exists" }, 409);
-    if ((request.headers.get("accept") || "").includes("text/html") || !(request.headers.get("content-type") || "").includes("application/json")) return redirect(`/p/${encodeURIComponent(name)}`);
-    return json({ name, role: "owner" }, 201);
+    const refused = this.roomRefused(auth.user);
+    if (refused) return json({ error: refused }, 403);
+    const made = await this.makeProject(name, auth.user);
+    if (!made) return json({ error: "project exists" }, 409);
+    if ((request.headers.get("accept") || "").includes("text/html") || !(request.headers.get("content-type") || "").includes("application/json")) return redirect(`/p/${encodeURIComponent(made)}`);
+    return json({ name: made, role: "owner" }, 201);
   }
 
+  // Why this person can't make another room, or null. Nothing waits between this check and the insert in makeProject.
+  roomRefused(user) {
+    if (this.isGuest(user.id)) return "sign in with an account to make a room";
+    if (!mayMakeRooms(this.env, user)) return "this Chute does not take new rooms; run your own: https://github.com/Frostn1/chute";
+    const mine = limitValue(this.env, "ROOMS_PER_PERSON"), all = limitValue(this.env, "ROOMS_TOTAL"), daily = limitValue(this.env, "NEW_ROOMS_PER_DAY");
+    if (mine && this.count("projects WHERE created_by=?", user.id) >= mine) return `you have ${mine} rooms, which is the limit here; delete one to make another`;
+    if ((all && this.count("projects") >= all) || (daily && this.count("projects WHERE created>?", Date.now() - DAY) >= daily)) return "all rooms are taken right now; try again tomorrow or run your own: https://github.com/Frostn1/chute";
+    return null;
+  }
+
+  // Returns the room's name, or null when it is taken. PRIVATE_ROOM_NAMES adds a random end, so a name never tells a
+  // stranger that somebody else's room exists.
   async makeProject(name, user, title = null) {
     const sql = this.ctx.storage.sql, now = Date.now();
-    if (sql.exec("SELECT 1 FROM projects WHERE name=?", name).toArray()[0]) return false;
+    if (this.env.PRIVATE_ROOM_NAMES === "1") { title ||= name; name = `${name.slice(0, 33).replace(/[-._]+$/, "")}-${joinCode().slice(0, 6)}`; }
+    if (sql.exec("SELECT 1 FROM projects WHERE name=?", name).toArray()[0]) return null;
     sql.exec("INSERT INTO projects(name,created,created_by,test_signin,bridge,share_hash,title) VALUES(?,?,?,0,NULL,NULL,?)", name, now, user.id, title);
     sql.exec("INSERT INTO memberships(project,user_id,role,joined) VALUES(?,?,?,?)", name, user.id, "owner", now);
     await this.syncMember(name, user.id, user.handle, "owner");
     await this.space(name, "/internal/config", { method: "POST", body: JSON.stringify({ project: name }) });
-    return true;
+    if (limitValue(this.env, "IDLE_ROOM_DAYS") && !await this.ctx.storage.getAlarm()) await this.ctx.storage.setAlarm(now + DAY);
+    return name;
+  }
+
+  // ---- Deleting rooms. ----
+
+  // Takes the room out of the hub first, so nobody can enter while the room itself is wiped.
+  async deleteProject(project) {
+    const sql = this.ctx.storage.sql, people = sql.exec("SELECT user_id FROM memberships WHERE project=?", project).toArray().map(row => row.user_id);
+    for (const table of ["memberships", "invites", "refresh", "device"]) sql.exec(`DELETE FROM ${table} WHERE project=?`, project);
+    sql.exec("DELETE FROM projects WHERE name=?", project);
+    await this.space(project, "/internal/destroy", { method: "POST", body: "{}" });
+    return people;
+  }
+
+  async deleteResponse(project) {
+    if (!this.ctx.storage.sql.exec("SELECT 1 FROM projects WHERE name=?", project).toArray()[0]) return json({ error: "not found" }, 404);
+    return json({ ok: true, project, revoked_user_ids: await this.deleteProject(project) });
+  }
+
+  async ownerDelete(request, project) {
+    const auth = await this.auth(request, project);
+    if (!auth) return json({ error: "unauthorized" }, 401);
+    return auth.member.role === "owner" ? this.deleteResponse(project) : json({ error: "forbidden" }, 403);
+  }
+
+  // Once a day: rooms with no message and nobody connected for IDLE_ROOM_DAYS are deleted. Rooms an admin made
+  // (no creator) are left alone.
+  async alarm() {
+    const days = limitValue(this.env, "IDLE_ROOM_DAYS"), sql = this.ctx.storage.sql, now = Date.now();
+    if (!days) return;
+    const due = "projects WHERE created_by IS NOT NULL AND created<? AND COALESCE(checked,0)<?", values = [now - days * DAY, now - DAY / 2];
+    for (const { name } of sql.exec(`SELECT name FROM ${due} ORDER BY COALESCE(checked,0) LIMIT 200`, ...values).toArray()) {
+      sql.exec("UPDATE projects SET checked=? WHERE name=?", now, name);
+      try {
+        const response = await this.space(name, "/internal/active", { method: "GET" }), { last, online } = await response.json();
+        if (response.ok && !online && last < now - days * DAY) await this.deleteProject(name);
+      } catch {}
+    }
+    await this.ctx.storage.setAlarm(now + (this.count(due, ...values) ? 3_600_000 : DAY));
+  }
+
+  adminList(request) {
+    if (!this.adminAuth(request)) return json({ error: "unauthorized" }, 401);
+    return json({ projects: this.ctx.storage.sql.exec("SELECT p.name,p.title,p.created,u.handle AS made_by,(SELECT COUNT(*) FROM memberships m WHERE m.project=p.name) AS people FROM projects p LEFT JOIN users u ON u.id=p.created_by ORDER BY p.created DESC LIMIT 1000").toArray() });
+  }
+
+  // A blocked person is signed out, leaves every room, and the rooms they own alone are deleted.
+  async adminBlock(request, encodedHandle, block) {
+    if (!this.adminAuth(request)) return json({ error: "unauthorized" }, 401);
+    let handle;
+    try { handle = decodeURIComponent(encodedHandle); } catch { return json({ error: "not found" }, 404); }
+    const sql = this.ctx.storage.sql, user = sql.exec("SELECT id FROM users WHERE handle=?", handle).toArray()[0];
+    if (!user) return json({ error: "not found" }, 404);
+    sql.exec("UPDATE users SET blocked=? WHERE id=?", block ? 1 : 0, user.id);
+    if (!block) return json({ ok: true, blocked: false });
+    sql.exec("DELETE FROM sessions WHERE user_id=?", user.id);
+    const deleted = [], left = [];
+    for (const { project, role } of sql.exec("SELECT project,role FROM memberships WHERE user_id=?", user.id).toArray()) {
+      if ((await this.revoke(project, user.id, role)).error) { await this.deleteProject(project); deleted.push(project); } else left.push(project);
+    }
+    return json({ ok: true, blocked: true, deleted, left });
   }
 
   // ---- Join links: one short link lets one person in without an account. ----
 
+  full(project) { const most = limitValue(this.env, "PEOPLE_PER_ROOM"); return !!most && this.count("memberships WHERE project=?", project) >= most; }
   isGuest(userId) { return !!this.ctx.storage.sql.exec("SELECT 1 FROM identities WHERE provider='guest' AND user_id=?", userId).toArray()[0]; }
   host(origin) { return String(this.env.PUBLIC_URL || origin).replace(/\/+$/, ""); }
 
@@ -333,6 +421,8 @@ export class Hub {
     const guest = oneLine(body?.name, 40), about = oneLine(body?.about, 60), ttl = Number(body?.ttl_hours ?? 72), sql = this.ctx.storage.sql;
     if (!guest) return json({ error: "say who the link is for" }, 400);
     if (!Number.isFinite(ttl) || ttl <= 0 || ttl > 720) return json({ error: "invalid ttl_hours" }, 400);
+    const most = limitValue(this.env, "PEOPLE_PER_ROOM");
+    if (most && this.count("memberships WHERE project=?", project) + this.count("invites WHERE project=? AND guest IS NOT NULL AND taken_by IS NULL AND revoked=0 AND expires>?", project, Date.now()) >= most) return json({ error: `a room here holds ${most} people, counting links that are still open` }, 403);
     if (about) sql.exec("UPDATE projects SET title=? WHERE name=?", about, project);
     const code = joinCode(), expires = Date.now() + ttl * 3_600_000;
     sql.exec("INSERT INTO invites(hash,project,role,created_by,created,expires,max_uses,uses,revoked,label,guest) VALUES(?,?,'member',?,?,?,1,0,0,?,?)", await sha256hex(code), project, creatorId, Date.now(), expires, guest, guest);
@@ -346,9 +436,11 @@ export class Hub {
     if (project) return auth.member.role === "owner" ? this.makeLink(project, auth.user.id, body, origin) : json({ error: "forbidden" }, 403);
     if (!oneLine(body.name, 40)) return json({ error: "say who the link is for" }, 400);
     const about = oneLine(body.about, 60), base = (handleFrom(about.replaceAll("@", " ")) || `with-${handleFrom(body.name) || "guest"}`).slice(0, 30).replace(/-+$/, "");
-    let name = base;
-    for (let number = 2; !await this.makeProject(name, auth.user, about || null); number++) name = `${base}-${number}`;
-    return this.makeLink(name, auth.user.id, body, origin);
+    const refused = this.roomRefused(auth.user);
+    if (refused) return json({ error: refused }, 403);
+    let made = null;
+    for (let number = 1; !made; number++) made = await this.makeProject(number === 1 ? base : `${base}-${number}`, auth.user, about || null);
+    return this.makeLink(made, auth.user.id, body, origin);
   }
 
   async adminCreateLink(request, project, origin) {
@@ -372,6 +464,7 @@ export class Hub {
     if (row.connected) return mine ? { ...data, state: "connected" } : { state: "gone" };
     if (row.expires <= now) return { state: "gone" };
     if (row.taken_by && !mine && !this.canReenter(row, auth)) return { state: "gone" };
+    if (!row.taken_by && this.full(row.project)) return { state: "gone" };
     return { ...data, state: "open" };
   }
 
@@ -399,7 +492,7 @@ export class Hub {
         if (row.taken_by) { if (row.connected || row.revoked || !this.canReenter(row, data.auth)) return redirect(`/join/${encodeURIComponent(code)}`); user = this.user(row.taken_by); fresh = true; }
         else {
           if (!user) { user = await this.identify("guest", data.hash, { name: row.guest, suggested: handleFrom(row.guest) || "guest" }); fresh = true; row = read(); }
-          if (row.revoked || (row.taken_by && row.taken_by !== user.id)) return redirect(`/join/${encodeURIComponent(code)}`);
+          if (!row || row.revoked || (row.taken_by && row.taken_by !== user.id) || this.full(row.project)) return redirect(`/join/${encodeURIComponent(code)}`);
           sql.exec("UPDATE invites SET taken_by=?,uses=1 WHERE hash=?", user.id, data.hash);
           sql.exec("INSERT OR IGNORE INTO memberships(project,user_id,role,joined) VALUES(?,?,?,?)", row.project, user.id, row.role, Date.now());
           await this.syncMember(row.project, user.id, user.handle, row.role);
@@ -465,6 +558,7 @@ export class Hub {
     if (!invite || invite.revoked || invite.expires <= Date.now() || invite.uses >= invite.max_uses) return { error: "invite is expired, used, or invalid", status: 404 };
     const existing = this.membership(invite.project, user.id);
     if (!existing) {
+      if (this.full(invite.project)) return { error: "this room is full", status: 403 };
       sql.exec("INSERT INTO memberships(project,user_id,role,joined) VALUES(?,?,?,?)", invite.project, user.id, invite.role, Date.now());
       sql.exec("UPDATE invites SET uses=uses+1 WHERE hash=?", hash);
       await this.syncMember(invite.project, user.id, user.handle, invite.role);
@@ -541,6 +635,7 @@ export class Hub {
     }
     const asName = String(body.as || "agent").toLowerCase();
     if (!NAME.test(asName)) return json({ error: "invalid as" }, 400);
+    this.ctx.storage.sql.exec("DELETE FROM device WHERE expires<?", Date.now());
     const device = randomToken("pdc_"), code = userCode(), expires = Date.now() + 600_000;
     this.ctx.storage.sql.exec("INSERT INTO device(device_hash,user_code,project,invite_hash,as_name,client,expires,status,user_id,agent,last_poll) VALUES(?,?,?,?,?,?,?,'pending',NULL,NULL,0)", await sha256hex(device), code, project, inviteHash, asName, String(body.client || "chute").slice(0, 80), expires);
     return json({ device_code: device, user_code: code, verification_uri: `${host}/device`, verification_uri_complete: `${host}/device?code=${code}`, expires_in: 600, interval: 3 });

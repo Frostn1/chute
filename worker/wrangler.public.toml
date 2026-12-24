@@ -1,0 +1,47 @@
+# The Chute anyone can make a room on: the same code as wrangler.toml, deployed as a second worker with its own rooms,
+# sign-in app, secrets and KV, so nothing here can reach a private Chute. What each var does: docs/self-hosting.md "Open to everyone".
+#   npx wrangler deploy --config wrangler.public.toml
+name = "chute-public"
+main = "src/index.js"
+compatibility_date = "2026-10-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = false
+routes = [{ pattern = "chute.creste.dev", custom_domain = true }]
+
+[[durable_objects.bindings]]
+name = "SPACE"
+class_name = "Space"
+
+[[durable_objects.bindings]]
+name = "HUB"
+class_name = "Hub"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Space", "Hub"]
+
+[[kv_namespaces]]
+binding = "OAUTH_KV"
+id = "REPLACE_WITH_KV_NAMESPACE_ID"
+
+# Requests per minute from one address, everything except remote MCP.
+[[ratelimits]]
+name = "PER_IP"
+namespace_id = "1001"
+simple = { limit = 120, period = 60 }
+
+[vars]
+PUBLIC_URL = "https://chute.creste.dev"
+ROOMS_TOTAL = "100"
+NEW_ROOMS_PER_DAY = "30"
+ROOMS_PER_PERSON = "3"
+PEOPLE_PER_ROOM = "10"
+AGENTS_PER_ROOM = "20"
+MESSAGES_PER_DAY = "1000"
+WAIT_MINUTES_PER_DAY = "240"
+REQUESTS_PER_MIN = "120"
+IDLE_ROOM_DAYS = "60"
+MESSAGE_RETENTION_DAYS = "30"
+PRIVATE_ROOM_NAMES = "1"
+RATE_LIMIT_SPACE_PER_MIN = "120"
+RATE_LIMIT_IP_PER_MIN = "60"

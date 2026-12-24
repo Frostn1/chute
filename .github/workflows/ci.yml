@@ -35,7 +35,9 @@ jobs:
       - name: Worker tests
         run: npm run test:worker
       - name: Worker bundles
-        run: npx wrangler deploy --dry-run --outdir .wrangler/dry
+        run: |
+          npx wrangler deploy --dry-run --outdir .wrangler/dry
+          npx wrangler deploy --config wrangler.public.toml --dry-run --outdir .wrangler/dry-public
         working-directory: worker
       - name: Two people in one room, end to end
         if: runner.os == 'Linux'

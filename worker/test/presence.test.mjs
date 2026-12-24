@@ -12,7 +12,7 @@ function context() {
 const socket = attachment => ({ readyState: 1, deserializeAttachment: () => attachment, serializeAttachment() {}, send() {} });
 
 test("presence prefers the newest live direct client over auxiliary metadata", () => {
-  const { db, sockets, ctx } = context(), space = new Space(ctx, {});
+  const { db, sockets, ctx } = context(), space = new Space(ctx, {}); space.setup();
   db.prepare("INSERT INTO members(name,kind,token_hash,created) VALUES(?,?,?,?)").run("agent", "agent", "hash", 1);
   db.prepare("INSERT INTO presence(name,provider,account,status,last_seen,client) VALUES(?,?,?,?,?,?)").run("agent", "hub", "local", "working", 2, "");
   sockets.push(
@@ -24,7 +24,7 @@ test("presence prefers the newest live direct client over auxiliary metadata", (
 });
 
 test("presence reports auxiliary metadata when no direct client is live", () => {
-  const { db, sockets, ctx } = context(), space = new Space(ctx, {});
+  const { db, sockets, ctx } = context(), space = new Space(ctx, {}); space.setup();
   db.prepare("INSERT INTO members(name,kind,token_hash,created) VALUES(?,?,?,?)").run("agent", "agent", "hash", 1);
   db.prepare("INSERT INTO presence(name,provider,account,status,last_seen,client) VALUES(?,?,?,?,?,?)").run("agent", "hub", "local", "", 2, "");
   sockets.push(socket({ name: "agent", provider: "hub", account: "local", client: "", connected: 2 }));
@@ -34,7 +34,7 @@ test("presence reports auxiliary metadata when no direct client is live", () => 
 });
 
 test("a WebSocket authenticates with the bearer subprotocol and gets chute back", async () => {
-  const { db, ctx } = context(), space = new Space(ctx, {});
+  const { db, ctx } = context(), space = new Space(ctx, {}); space.setup();
   const token = (await (await space.fetch(new Request("https://x/admin/space/test/members", { method: "POST", headers: { "x-pipe-admin": "1" }, body: JSON.stringify({ name: "agent", kind: "agent" }) }))).json()).token;
   const OriginalPair = globalThis.WebSocketPair, OriginalResponse = globalThis.Response, sent = [];
   globalThis.WebSocketPair = class { constructor() { this.client = {}; this.server = { readyState: 1, serializeAttachment(value) { this.attachment = value; }, deserializeAttachment() { return this.attachment; }, send(value) { sent.push(JSON.parse(value)); } }; } };
@@ -49,7 +49,7 @@ test("a WebSocket authenticates with the bearer subprotocol and gets chute back"
 });
 
 test("presence ignores hub identity probes", () => {
-  const { db, ctx } = context(), space = new Space(ctx, {});
+  const { db, ctx } = context(), space = new Space(ctx, {}); space.setup();
   db.prepare("INSERT INTO members(name,kind,token_hash,created) VALUES(?,?,?,?)").run("agent", "agent", "hash", 1);
   const OriginalPair = globalThis.WebSocketPair, OriginalResponse = globalThis.Response, sent = []; let broadcasts = 0;
   const server = { readyState: 1, serializeAttachment(value) { this.attachment = value; }, deserializeAttachment() { return this.attachment; }, send(value) { sent.push(JSON.parse(value)); } };

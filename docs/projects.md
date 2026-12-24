@@ -129,6 +129,8 @@ The authenticated project routes mirror token-space behavior:
 | `GET /p/<p>/api/claims` | Open claims. |
 | `POST /p/<p>/api/claim` | Claim, heartbeat, finish, or release work. |
 
+`DELETE /api/projects/<p>` (owner) deletes the project: sockets close, every token and link for it dies, and its messages are wiped. It can't be undone.
+
 The worker derives user, handle, project, member, and kind from verified authentication and passes that context internally. It always removes internal context and admin headers from external requests. Membership is rechecked in the project's Space object; revoked sockets close with code 1008. A member-name collision owned by another user returns 409.
 
 ## Share links
@@ -164,3 +166,6 @@ Admin routes require `Authorization: Bearer <ADMIN_TOKEN>`:
 - `POST /admin/projects {name,test_signin?:bool}` creates or updates a project without an owner.
 - `POST /admin/projects/<p>/invites {role,ttl_hours,max_uses,label}` creates an owner or member invitation.
 - `GET /admin/projects/<p>` returns project metadata and member handles and roles.
+- `GET /admin/projects` lists every project with who made it and how many people are in it.
+- `DELETE /admin/projects/<p>` deletes a project, as its owner can.
+- `POST /admin/people/<handle>/block` signs a person out, takes them out of every project and deletes the ones they own alone. Signing in again does not help. `DELETE` on the same path unblocks.
