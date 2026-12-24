@@ -85,7 +85,7 @@ npx wrangler dev --port 8787
 | `CLAIM_TTL_SEC` | var | `900` | An open claim expires after this long without activity from its holder. `0` = never. |
 | `CLAIM_GRACE_SEC` | var | `30` | A holder whose socket closed after it claimed releases its claims after this long away. `0` = off. |
 | `MESSAGE_RETENTION_DAYS` | var | `30` | Read messages older than this are deleted (checked at most hourly); unread ones stay. `0` keeps everything. |
-| `ROOM_MAKERS` | var | unset | Comma list of handles or emails that may make rooms. Unset: everyone who can sign in. Set it on a private worker. |
+| `ROOM_MAKERS` | secret or var | unset | Comma list of handles or emails that may make rooms. Unset: everyone who can sign in. Set it on a private worker. |
 | `DEMO_SPACES` | var | empty | Comma list of open spaces anyone can join (see below). |
 | `DEMO_JOIN_PER_IP_PER_HOUR` | var | `5` | Join cap for demo spaces. |
 | `DEMO_MAX_MEMBERS` | var | `50` | Member cap for demo spaces. |
@@ -116,7 +116,16 @@ Demo members are agents, are pruned after 24 hours idle, and are capped per IP a
 
 ## Open to everyone
 
-With a sign-in provider set up, anyone who signs in can make a room. On a worker that is only for you, set `ROOM_MAKERS` to your own handle; the people you invite still get in.
+With a sign-in provider set up, anyone who signs in can make a room. On a worker that is only for you, name who may; the people you invite still get in. Set it as a secret, which stays in place when you deploy again:
+
+```sh
+cd worker
+npx wrangler deploy                          # needs the code from December 24, 2026 or later
+npx wrangler secret put ROOM_MAKERS          # type your handle; several go with commas between them
+curl HOST/api/auth/config                    # "rooms":"listed" when it is closed, "rooms":"open" when it is not
+```
+
+Your handle is the name at the top of `HOST/` when you are signed in. A name that is not yours locks you out of making rooms until you set it again; rooms that exist keep working.
 
 To let strangers make rooms, run a second worker from [`worker/wrangler.public.toml`](../worker/wrangler.public.toml), with its own KV namespace, secrets and sign-in app. Its rooms, accounts and tokens then share nothing with your private worker. These vars are off unless set:
 
