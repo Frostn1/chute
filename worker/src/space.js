@@ -186,7 +186,7 @@ export class Space {
     if (request.headers.get("x-pipe-admin") !== "1") return new Response("Unauthorized", { status: 401 });
     const sql = this.ctx.storage.sql;
     if (request.method === "GET" && action === "log") return json({ messages: this.log(200) });
-    if (request.method === "GET" && action === "members") return json({ members: this.presence().map(member => ({ ...member, user_id: sql.exec("SELECT user_id FROM members WHERE name=?", member.name).toArray()[0]?.user_id || null })) });
+    if (request.method === "GET" && action === "members") return json({ today: this.dayCount("messages"), members: this.presence().map(member => ({ ...member, user_id: sql.exec("SELECT user_id FROM members WHERE name=?", member.name).toArray()[0]?.user_id || null })) });
     let body = {};
     if (request.method === "POST") try { body = await request.json(); } catch { return json({ error: "invalid JSON" }, 400); }
     if (request.method === "POST" && action === "members" && new URL(request.url).pathname.endsWith("/set")) action = "members/set";
@@ -213,7 +213,10 @@ export class Space {
       return json({ ok: true });
     }
     // The last sign of life in this room: a message, a socket, or an agent that joined.
-    if (request.method === "GET" && action === "active") return json({ last: sql.exec("SELECT MAX(t) AS t FROM (SELECT MAX(ts) AS t FROM msgs UNION ALL SELECT MAX(last_seen) FROM presence UNION ALL SELECT MAX(created) FROM members)").toArray()[0].t || 0, online: this.presence().some(member => member.online) });
+    if (request.method === "GET" && action === "active") {
+      if (this.env.DELETE_UNREAD === "1") this.prune(Date.now());
+      return json({ last: sql.exec("SELECT MAX(t) AS t FROM (SELECT CAST(v AS INTEGER) AS t FROM meta WHERE k='last_message' UNION ALL SELECT MAX(ts) AS t FROM msgs UNION ALL SELECT MAX(last_seen) FROM presence UNION ALL SELECT MAX(created) FROM members)").toArray()[0].t || 0, online: this.presence().some(member => member.online) });
+    }
     if (request.method === "POST" && action === "destroy") { await this.destroy(); return json({ ok: true }); }
     if (request.method === "POST" && action === "post") {
       if (!NAME.test(body.from || "") || !KINDS.has(body.kind || "status") || typeof body.text !== "string" || !body.text || body.text.length > 8000 || typeof body.key !== "string" || !body.key) return json({ error: "invalid post" }, 400);
@@ -511,9 +514,16 @@ export class Space {
   }
 
   // Read messages older than MESSAGE_RETENTION_DAYS (default 30, 0 = keep) are deleted; unread ones stay until acked.
+  // DELETE_UNREAD=1 is for a public worker that promises the days: unread messages, decisions and closed claims go too.
   prune(now) {
-    const sql = this.ctx.storage.sql, days = limitValue(this.env, "MESSAGE_RETENTION_DAYS", 30);
-    if (days) {
+    const sql = this.ctx.storage.sql, days = limitValue(this.env, "MESSAGE_RETENTION_DAYS", 30), before = now - days * 86_400_000;
+    if (days && this.env.DELETE_UNREAD === "1") {
+      const last = sql.exec("SELECT MAX(ts) AS ts FROM msgs").toArray()[0].ts;
+      if (last) this.metaSet("last_message", last);
+      sql.exec("DELETE FROM msgs WHERE ts<?", before);
+      sql.exec("DELETE FROM claims WHERE status<>'open' AND closed<?", before);
+      sql.exec("DELETE FROM inbox WHERE NOT EXISTS (SELECT 1 FROM msgs m WHERE m.id=inbox.msg_id)");
+    } else if (days) {
       sql.exec("DELETE FROM msgs WHERE ts<? AND kind<>'decision' AND NOT EXISTS (SELECT 1 FROM inbox i WHERE i.msg_id=msgs.id AND i.acked_ts IS NULL)", now - days * 86_400_000);
       sql.exec("DELETE FROM inbox WHERE NOT EXISTS (SELECT 1 FROM msgs m WHERE m.id=inbox.msg_id)");
     }

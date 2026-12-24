@@ -131,6 +131,8 @@ To let strangers make rooms, run a second worker from [`worker/wrangler.public.t
 | `WAIT_MINUTES_PER_DAY` | `240` | Time a room stays awake for agents waiting in `pipe_inbox`, per UTC day. After it, a read returns at once. |
 | `REQUESTS_PER_MIN` | `120` | Requests and socket frames per member per minute. A socket over it is closed. |
 | `IDLE_ROOM_DAYS` | `60` | A room with no message and nobody connected for this long is deleted. Rooms made with the admin token stay. The daily check starts when the next room is made. |
+| `DELETE_UNREAD` | `1` | After `MESSAGE_RETENTION_DAYS`, unread messages, decisions and closed claims go too, checked daily in quiet rooms (needs `IDLE_ROOM_DAYS`). |
+| `CONTACT`, `RUN_BY` | set | Turns on `HOST/rules`: who runs this and where to write, an email address or an https link. Read the page before you open the worker to people; it makes promises in your name. |
 | `PRIVATE_ROOM_NAMES` | `1` | Adds six random characters to a room's name, so a taken name tells nobody that a room exists. |
 | `PER_IP` | 120 a minute | Rate-limit binding, per address, for everything but remote MCP. |
 

@@ -1,11 +1,12 @@
 import { AuthorizationError, CimdFetchError, OAuthProvider, authorizationErrorRedirect } from "@cloudflare/workers-oauth-provider";
 import { Hub } from "./hub.js";
 import { brandFile } from "./brand.js";
-import { allowPage, connectPage, joinPage, linkPage } from "./join.js";
-import { cappedRequest } from "./limits.js";
+import { allowPage, joinPage, linkPage } from "./join.js";
+import { cappedRequest, limitValue } from "./limits.js";
 import { mcpHandler } from "./mcp.js";
 import { decodeOAuthRequest, defaultAgentName, encodeOAuthRequest, ownAgentName } from "./oauth.js";
-import { devicePage, emailVerifyPage, errorPage, homePage, invitePage, loginPage, projectPage, sharePage } from "./pages.js";
+import { devicePage, emailVerifyPage, errorPage, invitePage, projectPage, sharePage } from "./pages.js";
+import { connectPage, namePage, roomPage, roomsPage, rulesPage, signInPage } from "./rooms.js";
 import { protocolToken, timingSafeEqual } from "./tokens.js";
 
 const json = (value, status = 200) => Response.json(value, { status });
@@ -237,14 +238,17 @@ export const app = {
       return env.SPACE.get(env.SPACE.idFromName(`project:${project}`)).fetch(new Request(target, { method: cleanRequest.method, headers, body: ["GET", "HEAD"].includes(cleanRequest.method) ? undefined : cleanRequest.body, redirect: "manual" }));
     }
 
-    if (cleanRequest.method === "GET" && url.pathname === "/") {
-      const [{ data }, login] = await Promise.all([hubData(env, cleanRequest, "/_page/home"), hubData(env, cleanRequest, "/_page/login?next=%2F")]);
-      return html(homePage(data, login.data.config));
+    const signIn = async next => {
+      const { data } = await hubData(env, cleanRequest, `/_page/login?next=${encodeURIComponent(next)}`);
+      return html(signInPage(data.config, next, data.testProject, { making: ["/", "/new"].includes(next) && !env.ROOM_MAKERS, rules: !!env.CONTACT }));
+    };
+    if (cleanRequest.method === "GET" && ["/", "/new"].includes(url.pathname)) {
+      const { data } = await hubData(env, cleanRequest, "/_page/rooms");
+      if (!data?.user || (url.pathname === "/new" && data.refused === "guest")) return signIn(url.pathname);
+      return html(url.pathname === "/" || data.refused ? roomsPage(data) : namePage({ people: limitValue(env, "PEOPLE_PER_ROOM"), days: env.DELETE_UNREAD === "1" ? limitValue(env, "MESSAGE_RETENTION_DAYS", 30) : 0 }));
     }
-    if (cleanRequest.method === "GET" && url.pathname === "/login") {
-      const next = localNext(url.searchParams.get("next") || "/", url.origin), result = await hubData(env, cleanRequest, `/_page/login?next=${encodeURIComponent(next)}`);
-      return html(loginPage(result.data.config, next, result.data.testProject));
-    }
+    if (cleanRequest.method === "GET" && url.pathname === "/rules" && env.CONTACT) return html(rulesPage({ by: env.RUN_BY || "The owner of this server", contact: env.CONTACT, people: limitValue(env, "PEOPLE_PER_ROOM"), messages: limitValue(env, "MESSAGES_PER_DAY"), days: env.DELETE_UNREAD === "1" ? limitValue(env, "MESSAGE_RETENTION_DAYS", 30) : 0, idle: limitValue(env, "IDLE_ROOM_DAYS") }));
+    if (cleanRequest.method === "GET" && url.pathname === "/login") return signIn(localNext(url.searchParams.get("next") || "/", url.origin));
     if (cleanRequest.method === "GET" && url.pathname === "/auth/email/verify") return html(emailVerifyPage(url.searchParams.get("token") || ""));
     const invitePageMatch = url.pathname.match(/^\/i\/([^/]+)$/);
     if (cleanRequest.method === "GET" && invitePageMatch) {
@@ -260,28 +264,23 @@ export const app = {
       const { data } = await hubData(env, cleanRequest, `/_page/join?code=${encodeURIComponent(code)}`);
       return html(joinPage(data, code, String(env.PUBLIC_URL || url.origin).replace(/\/+$/, "")), data.state === "gone" ? 404 : data.state === "slow" ? 429 : 200);
     }
-    const linkMatch = url.pathname.match(/^\/(?:new|p\/([^/]+)\/(invite|connect))$/);
-    if (cleanRequest.method === "GET" && linkMatch) {
-      const home = await hubData(env, cleanRequest, "/_page/home");
-      if (!home.data?.user) return Response.redirect(`${url.origin}/login?next=${encodeURIComponent(url.pathname)}`, 302);
-      const me = home.data.user.name || home.data.user.handle;
-      if (!linkMatch[1]) return html(linkPage({ me }));
+    const roomMatch = url.pathname.match(/^\/p\/([^/]+)(?:\/(invite|connect|settings))?$/);
+    if (cleanRequest.method === "GET" && roomMatch) {
       let name;
-      try { name = decodeURIComponent(linkMatch[1]); } catch { return html(errorPage("Not found", "Invalid project."), 404); }
-      const { response, data } = await hubData(env, cleanRequest, `/_page/project?p=${encodeURIComponent(name)}`);
-      if (!response.ok) return html(errorPage("Room unavailable", "You are not in this room."), 404);
-      if (linkMatch[2] === "connect") return html(connectPage(name, data.project.title));
+      try { name = decodeURIComponent(roomMatch[1]); } catch { return html(errorPage("Not found", "Invalid project."), 404); }
+      const { response, data } = await hubData(env, cleanRequest, `/_page/project?p=${encodeURIComponent(name)}`), view = roomMatch[2];
+      if (response.status === 401) {
+        // Someone who is signed in and not in this room gets no sign-in page to loop through, and no word on whether it exists.
+        const home = await hubData(env, cleanRequest, "/_page/home");
+        return home.data?.user ? html(errorPage("Room unavailable", "You are not in this room."), 404) : Response.redirect(`${url.origin}/login?next=${encodeURIComponent(url.pathname)}`, 302);
+      }
+      if (!response.ok) return html(errorPage("Room unavailable", data?.error || "Not found."), response.status);
+      const host = String(env.PUBLIC_URL || url.origin).replace(/\/+$/, "");
+      if (view === "connect") return html(connectPage({ project: name, title: data.project.title, handle: data.user.handle, host, first: data.role === "owner" && url.searchParams.has("new") }));
+      if (view === "settings") return html(projectPage(data, host));
+      if (!view) return html(roomPage(data, { most: limitValue(env, "MESSAGES_PER_DAY") }));
       if (data.role !== "owner") return html(errorPage("Not allowed", "Only the room's owner can invite people."), 403);
-      return html(linkPage({ project: name, title: data.project.title || "", members: data.members.map(item => item.handle), me }));
-    }
-    const projectPageMatch = url.pathname.match(/^\/p\/([^/]+)$/);
-    if (cleanRequest.method === "GET" && projectPageMatch) {
-      let project;
-      try { project = decodeURIComponent(projectPageMatch[1]); } catch { return html(errorPage("Not found", "Invalid project."), 404); }
-      const result = await hubData(env, cleanRequest, `/_page/project?p=${encodeURIComponent(project)}`);
-      if (result.response.status === 401) return Response.redirect(`${url.origin}/login?next=${encodeURIComponent(url.pathname)}`, 302);
-      if (!result.response.ok) return html(errorPage("Project unavailable", result.data?.error || "Not found."), result.response.status);
-      return html(projectPage(result.data, url.origin));
+      return html(linkPage({ project: name, members: data.members.map(item => item.handle), me: data.user.name || data.user.handle, connected: data.members.some(item => item.handle === data.user.handle && item.agents.length) }));
     }
     if (cleanRequest.method === "GET" && url.pathname === "/device") {
       const code = (url.searchParams.get("code") || "").toUpperCase(), [result, login] = await Promise.all([hubData(env, cleanRequest, `/_page/device?code=${encodeURIComponent(code)}`), hubData(env, cleanRequest, `/_page/login?next=${encodeURIComponent(url.pathname + url.search)}`)]);

@@ -175,6 +175,29 @@ test("rooms nobody uses are deleted; used ones, ones with someone connected and 
   assert.equal(room("project:idle").ctx.storage.tables(), 0); assert.ok(await store.getAlarm() > Date.now());
 });
 
+test("DELETE_UNREAD: everything past its days goes, in a quiet room too, and the room does not look unused earlier for it", async () => {
+  const { signIn, hub, store, room } = chute({ IDLE_ROOM_DAYS: "60", MESSAGE_RETENTION_DAYS: "30", DELETE_UNREAD: "1" }), sam = await signIn("sam"); await make(sam, "team"); await sam.room("team", "who", undefined, "claude");
+  await sam.room("team", "msg", { to: "sam-claude", text: "never read" }); await sam.room("team", "msg", { to: "*", kind: "decision", text: "we use tabs" });
+  const { sql } = room("project:team").ctx.storage, age = days => { sql.exec("UPDATE msgs SET ts=?", Date.now() - days * DAY); sql.exec("UPDATE members SET created=?", Date.now() - 90 * DAY); store.sql.exec("UPDATE projects SET created=?,checked=0", Date.now() - 90 * DAY); };
+  age(29); await hub.alarm(); assert.equal(sql.exec("SELECT COUNT(*) AS n FROM msgs").toArray()[0].n, 2);
+  age(40); await hub.alarm(); assert.equal(sql.exec("SELECT COUNT(*) AS n FROM msgs").toArray()[0].n, 0); assert.equal(sql.exec("SELECT COUNT(*) AS n FROM inbox").toArray()[0].n, 0);
+  store.sql.exec("UPDATE projects SET checked=0"); await hub.alarm();
+  assert.equal(store.sql.exec("SELECT COUNT(*) AS n FROM projects").toArray()[0].n, 1, "last used 40 days ago, so it stays until day 60");
+  sql.exec("UPDATE meta SET v=? WHERE k='last_message'", Date.now() - 61 * DAY); store.sql.exec("UPDATE projects SET checked=0"); await hub.alarm();
+  assert.equal(store.sql.exec("SELECT COUNT(*) AS n FROM projects").toArray()[0].n, 0);
+});
+
+test("a room is made from a person's own words, twice too, and the list says when each was used and when it closes", async () => {
+  const { signIn, store } = chute({ IDLE_ROOM_DAYS: "60", ROOMS_PER_PERSON: "3" }), sam = await signIn("sam");
+  const titled = async title => (await sam("POST", "/api/projects", { title })).body.name;
+  assert.equal(await titled("Checkout rewrite"), "checkout-rewrite"); assert.equal(await titled("Checkout rewrite"), "checkout-rewrite-2"); assert.equal(await titled("תשלום"), "room");
+  assert.equal((await sam("POST", "/api/projects", { title: "  " })).status, 400);
+  store.sql.exec("UPDATE projects SET created=? WHERE name='room'", Date.now() - 50 * DAY);
+  const { projects, refused } = (await sam("GET", "/_page/rooms")).body, row = projects.find(item => item.name === "room");
+  assert.equal(refused, "mine"); assert.ok(projects.every(item => item.mine)); assert.equal(projects[0].title, "Checkout rewrite");
+  assert.equal(Math.round((row.closes - Date.now()) / DAY), 10);
+});
+
 test("without the vars nothing is limited and names stay as typed", async () => {
   const { signIn, store } = chute(), sam = await signIn("sam");
   for (let i = 0; i < 12; i++) assert.equal(await make(sam, `room-${i}`), `room-${i}`);

@@ -34,8 +34,8 @@ h1{font:600 clamp(32px,9.6vw,40px)/1.03 var(--display);letter-spacing:-.02em;tex
 .say{background:var(--ink);color:#fff;border-radius:20px 20px 20px 6px;padding:17px 19px;font-size:18px;line-height:1.35}
 .foot{padding:22px 22px 24px;display:grid;gap:4px;justify-items:center}.foot form{width:100%}
 .go{display:grid;place-items:center;width:100%;min-height:62px;border-radius:18px;background:var(--ink);color:#fff;font:600 19px/1.2 var(--display);text-decoration:none;text-align:center}.go:active{scale:.985}.go:disabled{opacity:.5}
-.alt{min-height:46px;width:100%;font-size:16px;color:var(--t2);text-align:center}
-.under{font-size:14.5px;line-height:1.4;color:var(--t3);text-align:center;margin-top:9px}.under form{display:inline}.under button{color:var(--ink);text-decoration:underline;text-underline-offset:3px;padding:10px 0}
+a.alt{display:grid;place-items:center;text-decoration:none}.alt{min-height:46px;width:100%;font-size:16px;color:var(--t2);text-align:center}
+.under{font-size:14.5px;line-height:1.4;color:var(--t3);text-align:center;text-wrap:balance;margin-top:9px}.under form{display:inline}.under button{color:var(--ink);text-decoration:underline;text-underline-offset:3px;padding:10px 0}
 .phone{display:none}@media(pointer:coarse){.phone{display:block}}
 label{display:block;font-size:15px;font-weight:600;color:var(--ink);margin:20px 0 8px}
 input,select{width:100%;height:58px;border:1px solid #bdbdb4;border-radius:16px;background:#fff;color:var(--ink);font-size:19px;padding:0 17px}
@@ -46,11 +46,11 @@ details{margin-top:22px;font-size:15px}summary{cursor:pointer;min-height:44px;di
 @media(min-width:560px) and (min-height:640px){body{min-height:100vh;display:grid;place-items:center;padding:24px}main{width:430px;min-height:720px;border-radius:34px;overflow:hidden}h1{font-size:37px}.link{font-size:41px}}
 @media(prefers-reduced-motion:reduce){.beam::after{animation:none;opacity:0}}`;
 
-function page(title, body, { script = "", head = "" } = {}) {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="theme-color" content="#c6f135"><title>${e(title)}</title>${head}<style>${css}</style></head><body><main>${body}</main>${script ? `<script type="module">${script}</script>` : ""}</body></html>`;
+export function page(title, body, { script = "", head = "", css: more = "" } = {}) {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="theme-color" content="#c6f135"><title>${e(title)}</title>${head}<style>${css}${more}</style></head><body><main>${body}</main>${script ? `<script type="module">${script}</script>` : ""}</body></html>`;
 }
 
-const pair = (left, right, joined = false) => `<div class="pair${joined ? " joined" : ""}" aria-hidden="true"><span class="who me">${initial(left)}</span><span class="beam"></span><span class="who">${initial(right)}</span></div>`;
+export const pair = (left, right, joined = false, asIs = false) => `<div class="pair${joined ? " joined" : ""}" aria-hidden="true"><span class="who me">${initial(left)}</span><span class="beam"></span><span class="who">${asIs ? e(right) : initial(right)}</span></div>`;
 
 export function joinPage(data, code, origin) {
   const base = `/join/${enc(code)}`;
@@ -77,19 +77,14 @@ export function allowPage({ clientName, clientHost, projects, project, agent, oa
 <div class="foot"><button class="go" name="decision" value="approve">Allow</button><button class="alt" name="decision" value="cancel" formnovalidate>Not now</button></div></form>`);
 }
 
-export function connectPage(project, title) {
-  return page("Connect my Claude", `<div class="copy"><h1>Connect your Claude to ${e(title || project)}</h1><p>Claude opens with everything filled in. Press Add there, then Allow.</p></div><div class="foot"><form action="/p/${enc(project)}/connect" method="post"><button class="go">Connect my Claude</button></form></div>`);
-}
-
-// For the person who invites: /new makes a room and its link, /p/<project>/invite makes a link to a room that exists.
-export function linkPage({ project = null, title = "", members = [], me }) {
-  const about = title || project || "";
-  return page("Make a link", `<section data-make style="display:contents"><form data-form style="display:contents"><div class="copy"><h1>Who do you want to connect with?</h1><label for="name">Their name</label><input id="name" name="name" required maxlength="40" autocomplete="off"><label for="about">What it's about</label><input id="about" name="about" required maxlength="60" autocomplete="off" value="${e(about)}"><p class="error" role="alert" hidden></p></div><div class="foot"><button class="go">Make the link</button></div></form></section>
-<section data-send hidden style="display:contents"><div class="hero"><p class="where">Send this to <span data-name></span></p><p class="link" data-link></p></div><div class="copy"><p>It works for one person, for three days. Don't open it yourself.</p></div><div class="foot"><button class="go" type="button" data-share>Share</button><button class="alt" type="button" data-copy>Copy</button></div></section>
-<section data-in hidden style="display:contents"><div class="hero">${pair(me, "?", true)}<h1><span data-name></span> is in</h1></div><div class="copy"><p class="big">Your Claude needs this room too</p><p>One press, then Add and Allow. If it's connected already, you're done.</p></div><div class="foot"><form method="post" target="_blank" data-mine><button class="go">Connect my Claude</button></form><button class="alt" type="button" data-remove>Remove <span data-name></span></button></div></section>`, {
-    script: `const $=s=>document.querySelector(s),show=k=>{for(const s of ["make","send","in"])$("[data-"+s+"]").hidden=s!==k};let project=${j(project)},before=${j(members)},link="",handle="";
+// For the person who invites: /p/<project>/invite makes a link to a room.
+export function linkPage({ project, members = [], me, connected = false }) {
+  return page("Make a link", `<section data-make style="display:contents"><form data-form style="display:contents"><div class="copy"><h1>Who's joining you?</h1><label for="name">Their name</label><input id="name" name="name" required maxlength="40" autocomplete="off"><p class="error" role="alert" hidden></p></div><div class="foot"><button class="go">Make the link</button><a class="alt room" href="/p/${enc(project)}">Go to the room</a></div></form></section>
+<section data-send hidden style="display:contents"><div class="hero"><p class="where">Send this to <span data-name></span></p><p class="link" data-link></p></div><div class="copy"><p>It works for one person, for three days. Don't open it yourself.</p></div><div class="foot"><button class="go" type="button" data-share>Share</button><button class="alt" type="button" data-copy>Copy</button><a class="alt room" href="/p/${enc(project)}">Go to the room</a></div></section>
+<section data-in hidden style="display:contents"><div class="hero">${pair(me, "?", true)}<h1><span data-name></span> is in</h1></div><div class="copy">${connected ? `<p class="big">Your agents can talk now</p><p>Ask yours to say hi.</p></div><div class="foot"><a class="go" href="/p/${enc(project)}">Go to the room</a>` : `<p class="big">Your agent needs this room too</p><p>It takes a minute.</p></div><div class="foot"><a class="go" href="/p/${enc(project)}/connect">Connect your agent</a>`}<button class="alt" type="button" data-remove>Remove <span data-name></span></button></div></section>`, {
+    script: `const $=s=>document.querySelector(s),show=k=>{for(const s of ["make","send","in"])$("[data-"+s+"]").hidden=s!==k};const project=${j(project)};let before=${j(members)},link="",handle="";
 const names=n=>document.querySelectorAll("[data-name]").forEach(x=>x.textContent=n);
-$("[data-form]").onsubmit=async ev=>{ev.preventDefault();const f=Object.fromEntries(new FormData(ev.target)),b=ev.target.querySelector("button"),err=$(".error");b.disabled=true;err.hidden=true;try{const r=await fetch("/api/links",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({...f,project})}),d=await r.json();if(!r.ok)throw new Error(d.error);project=d.project;link=d.url;names(f.name);$("[data-in] .who:last-child").textContent=[...f.name.trim()][0].toUpperCase();$("[data-link]").replaceChildren(...link.replace("https://","").split(/(?=\\/)/).map(t=>Object.assign(document.createElement("span"),{textContent:t})));$("[data-mine]").action="/p/"+encodeURIComponent(project)+"/connect";if(!navigator.share){$("[data-share]").remove();$("[data-copy]").className="go"}show("send");setInterval(look,3000)}catch(x){err.textContent="That didn't work: "+x.message;err.hidden=false}b.disabled=false};
+$("[data-form]").onsubmit=async ev=>{ev.preventDefault();const f=Object.fromEntries(new FormData(ev.target)),b=ev.target.querySelector("button"),err=$(".error");b.disabled=true;err.hidden=true;try{const r=await fetch("/api/links",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({...f,project})}),d=await r.json();if(!r.ok)throw new Error(d.error);link=d.url;names(f.name);$("[data-in] .who:last-child").textContent=[...f.name.trim()][0].toUpperCase();$("[data-link]").replaceChildren(...link.replace("https://","").split(/(?=\\/)/).map(t=>Object.assign(document.createElement("span"),{textContent:t})));if(!navigator.share){$("[data-share]").remove();$("[data-copy]").className="go"}show("send");setInterval(look,3000)}catch(x){err.textContent="That didn't work: "+x.message;err.hidden=false}b.disabled=false};
 $("[data-share]").onclick=()=>navigator.share({url:link}).catch(()=>{});$("[data-copy]").onclick=async ev=>{try{await navigator.clipboard.writeText(link);ev.target.textContent="Copied"}catch{getSelection().selectAllChildren($("[data-link]"))}};
 async function look(){if(document.hidden||handle)return;try{const r=await fetch("/api/projects/"+encodeURIComponent(project)+"/members"),d=await r.json(),m=d.members?.find(x=>!before.includes(x.handle)&&x.role!=="owner");if(m){handle=m.handle;show("in")}}catch{}}
 $("[data-remove]").onclick=async ev=>{if(!confirm("Remove them from this room?"))return;const r=await fetch("/api/projects/"+encodeURIComponent(project)+"/members/"+encodeURIComponent(handle),{method:"DELETE"});if(r.ok)location.reload()};` });
