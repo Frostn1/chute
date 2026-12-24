@@ -1,5 +1,5 @@
 import { claudeInstallLink } from "./install.js";
-import { limitValue, mayMakeRooms } from "./limits.js";
+import { SOURCE, limitValue, mayMakeRooms } from "./limits.js";
 import { handleFrom, joinCode, randomToken, sha256hex, signAccess, timingSafeEqual, userCode, verifyAccess } from "./tokens.js";
 
 const NAME = /^[a-z0-9][a-z0-9._-]{0,39}$/;
@@ -86,7 +86,7 @@ export class Hub {
   async fetch(request) {
     const url = new URL(request.url), path = url.pathname, method = request.method;
     if (path.startsWith("/_")) return this.internal(request, url);
-    if (path === "/api/auth/config" && method === "GET") return json(this.authConfig());
+    if (path === "/api/auth/config" && method === "GET") return json({ ...this.authConfig(), rooms: this.env.ROOM_MAKERS ? "listed" : "open" });
     if (path === "/auth/email" && method === "POST") return this.startEmail(request, url.origin);
     if (path === "/auth/email/verify" && method === "POST") return this.finishEmail(request);
     if (path === "/auth/google/start" && method === "GET") return this.oauthStart("google", url);
@@ -314,14 +314,29 @@ export class Hub {
     return { ...data, projects: data.projects.map(project => { const item = row(project.name); return { ...project, title: item.title, owner: item.id && item.id !== user.id ? firstName(item) : null }; }) };
   }
 
+  // Your rooms with when each was last used. It asks at most 20 rooms, so a page never wakes hundreds.
+  async roomsData(user) {
+    const data = this.homeData(user), days = limitValue(this.env, "IDLE_ROOM_DAYS"), sql = this.ctx.storage.sql;
+    const projects = await Promise.all(data.projects.map(async (project, at) => {
+      const row = sql.exec("SELECT created,created_by FROM projects WHERE name=?", project.name).toArray()[0], mine = row.created_by === user.id;
+      if (at >= 20) return { ...project, mine };
+      try {
+        const { last, online } = await (await this.space(project.name, "/internal/active", { method: "GET" })).json(), used = Math.max(last || 0, row.created);
+        return { ...project, mine, last: online ? Date.now() : used, closes: days && row.created_by && !online ? used + days * DAY : null };
+      } catch { return { ...project, mine }; }
+    }));
+    return { ...data, projects, refused: this.roomRefused(user)?.why || null };
+  }
+
   async createProject(request) {
     const auth = await this.auth(request);
     if (!auth) return json({ error: "unauthorized" }, 401);
-    const body = await requestBody(request), name = String(body?.name || "");
-    if (!NAME.test(name)) return json({ error: "invalid project name" }, 400);
+    // A title is a person's words ("Checkout rewrite") and always gets a free name; a name is taken as it is.
+    const body = await requestBody(request), title = oneLine(body?.title, 60), name = String(body?.name || "");
+    if (!title && !NAME.test(name)) return json({ error: "invalid project name" }, 400);
     const refused = this.roomRefused(auth.user);
-    if (refused) return json({ error: refused }, 403);
-    const made = await this.makeProject(name, auth.user);
+    if (refused) return json({ error: refused.error }, 403);
+    const made = title ? await this.makeNamed(handleFrom(title.replaceAll("@", " ")) || "room", auth.user, title) : await this.makeProject(name, auth.user);
     if (!made) return json({ error: "project exists" }, 409);
     if ((request.headers.get("accept") || "").includes("text/html") || !(request.headers.get("content-type") || "").includes("application/json")) return redirect(`/p/${encodeURIComponent(made)}`);
     return json({ name: made, role: "owner" }, 201);
@@ -329,12 +344,18 @@ export class Hub {
 
   // Why this person can't make another room, or null. Nothing waits between this check and the insert in makeProject.
   roomRefused(user) {
-    if (this.isGuest(user.id)) return "sign in with an account to make a room";
-    if (!mayMakeRooms(this.env, user)) return "this Chute does not take new rooms; run your own: https://github.com/Frostn1/chute";
+    if (this.isGuest(user.id)) return { why: "guest", error: "sign in with an account to make a room" };
+    if (!mayMakeRooms(this.env, user)) return { why: "closed", error: `this Chute does not take new rooms; run your own: ${SOURCE}` };
     const mine = limitValue(this.env, "ROOMS_PER_PERSON"), all = limitValue(this.env, "ROOMS_TOTAL"), daily = limitValue(this.env, "NEW_ROOMS_PER_DAY");
-    if (mine && this.count("projects WHERE created_by=?", user.id) >= mine) return `you have ${mine} rooms, which is the limit here; delete one to make another`;
-    if ((all && this.count("projects") >= all) || (daily && this.count("projects WHERE created>?", Date.now() - DAY) >= daily)) return "all rooms are taken right now; try again tomorrow or run your own: https://github.com/Frostn1/chute";
+    if (mine && this.count("projects WHERE created_by=?", user.id) >= mine) return { why: "mine", error: `you have ${mine} rooms, which is the limit here; delete one to make another` };
+    if ((all && this.count("projects") >= all) || (daily && this.count("projects WHERE created>?", Date.now() - DAY) >= daily)) return { why: "full", error: `all rooms are taken right now; try again tomorrow or run your own: ${SOURCE}` };
     return null;
+  }
+
+  // Tries base, base-2, base-3 until one is free.
+  async makeNamed(base, user, title) {
+    base = base.slice(0, 30).replace(/-+$/, "");
+    for (let number = 1; ; number++) { const made = await this.makeProject(number === 1 ? base : `${base}-${number}`, user, title); if (made) return made; }
   }
 
   // Returns the room's name, or null when it is taken. PRIVATE_ROOM_NAMES adds a random end, so a name never tells a
@@ -373,17 +394,17 @@ export class Hub {
     return auth.member.role === "owner" ? this.deleteResponse(project) : json({ error: "forbidden" }, 403);
   }
 
-  // Once a day: rooms with no message and nobody connected for IDLE_ROOM_DAYS are deleted. Rooms an admin made
+  // Once a day every room drops the messages that are past their time, and rooms with no message and nobody connected for IDLE_ROOM_DAYS are deleted. Rooms an admin made
   // (no creator) are left alone.
   async alarm() {
     const days = limitValue(this.env, "IDLE_ROOM_DAYS"), sql = this.ctx.storage.sql, now = Date.now();
     if (!days) return;
-    const due = "projects WHERE created_by IS NOT NULL AND created<? AND COALESCE(checked,0)<?", values = [now - days * DAY, now - DAY / 2];
-    for (const { name } of sql.exec(`SELECT name FROM ${due} ORDER BY COALESCE(checked,0) LIMIT 200`, ...values).toArray()) {
+    const due = "projects WHERE created_by IS NOT NULL AND COALESCE(checked,0)<?", values = [now - DAY / 2];
+    for (const { name, created } of sql.exec(`SELECT name,created FROM ${due} ORDER BY COALESCE(checked,0) LIMIT 200`, ...values).toArray()) {
       sql.exec("UPDATE projects SET checked=? WHERE name=?", now, name);
       try {
         const response = await this.space(name, "/internal/active", { method: "GET" }), { last, online } = await response.json();
-        if (response.ok && !online && last < now - days * DAY) await this.deleteProject(name);
+        if (response.ok && !online && Math.max(last, created) < now - days * DAY) await this.deleteProject(name);
       } catch {}
     }
     await this.ctx.storage.setAlarm(now + (this.count(due, ...values) ? 3_600_000 : DAY));
@@ -435,12 +456,10 @@ export class Hub {
     if (this.isGuest(auth.user.id)) return json({ error: "sign in with an account to make a room" }, 403);
     if (project) return auth.member.role === "owner" ? this.makeLink(project, auth.user.id, body, origin) : json({ error: "forbidden" }, 403);
     if (!oneLine(body.name, 40)) return json({ error: "say who the link is for" }, 400);
-    const about = oneLine(body.about, 60), base = (handleFrom(about.replaceAll("@", " ")) || `with-${handleFrom(body.name) || "guest"}`).slice(0, 30).replace(/-+$/, "");
+    const about = oneLine(body.about, 60), base = (handleFrom(about.replaceAll("@", " ")) || `with-${handleFrom(body.name) || "guest"}`);
     const refused = this.roomRefused(auth.user);
-    if (refused) return json({ error: refused }, 403);
-    let made = null;
-    for (let number = 1; !made; number++) made = await this.makeProject(number === 1 ? base : `${base}-${number}`, auth.user, about || null);
-    return this.makeLink(made, auth.user.id, body, origin);
+    if (refused) return json({ error: refused.error }, 403);
+    return this.makeLink(await this.makeNamed(base, auth.user, about || null), auth.user.id, body, origin);
   }
 
   async adminCreateLink(request, project, origin) {
@@ -482,7 +501,7 @@ export class Hub {
     const body = await requestBody(request) || {}, data = await this.joinData(request, code), sql = this.ctx.storage.sql;
     if (data.state === "gone" || data.state === "slow") return redirect(`/join/${encodeURIComponent(code)}`);
     if (data.state === "host") return redirect(`/p/${encodeURIComponent(data.project)}/connect`);
-    const headers = new Headers({ location: body.other ? `/p/${encodeURIComponent(data.project)}` : claudeInstallLink(this.host(origin), data.project, data.about) });
+    const headers = new Headers({ location: body.other ? `/p/${encodeURIComponent(data.project)}/connect` : claudeInstallLink(this.host(origin), data.project, data.about) });
     headers.append("set-cookie", roomHint(data.project));
     if (data.state === "open") {
       // Read again after every wait: another request may have taken the link meanwhile.
@@ -518,12 +537,12 @@ export class Hub {
     return json({ members: await this.memberRows(project) });
   }
 
-  async memberRows(project) {
+  async memberRows(project, seen = null) {
     const rows = this.ctx.storage.sql.exec("SELECT u.handle,u.name,m.role,m.joined,u.id AS user_id FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.project=? ORDER BY m.joined,u.handle", project).toArray();
     let agents = [];
     try {
       const response = await this.space(project, "/internal/members", { method: "GET" });
-      if (response.ok) agents = (await response.json()).members || [];
+      if (response.ok) { const state = await response.json(); agents = state.members || []; if (seen) seen.today = state.today || 0; }
     } catch {}
     return rows.map(row => ({ handle: row.handle, name: row.name, role: row.role, joined: row.joined, agents: agents.filter(agent => agent.user_id === row.user_id && agent.kind === "agent").map(agent => agent.name), online: agents.some(agent => agent.user_id === row.user_id && agent.online) }));
   }
@@ -740,6 +759,7 @@ export class Hub {
     if (url.pathname === "/_resolve") return this.resolve(request, url.searchParams.get("p") || "", url.searchParams.get("share") || "");
     if (url.pathname === "/_page/login") return json({ config: this.authConfig(), testProject: await this.testProjectFor(url.searchParams.get("next") || "/") });
     if (url.pathname === "/_page/home") { const auth = await this.auth(request); return json(auth ? this.homeData(auth.user) : { user: null, projects: [] }); }
+    if (url.pathname === "/_page/rooms") { const auth = await this.auth(request); return json(auth ? await this.roomsData(auth.user) : { user: null, projects: [] }); }
     if (url.pathname === "/_page/invite") return json(await this.inviteData(request, url.searchParams.get("code") || ""));
     if (url.pathname === "/_page/join") { const { state, project, about, guest, from } = await this.joinData(request, url.searchParams.get("code") || ""); return json({ state, project, about, guest, from }); }
     if (url.pathname === "/_connected") { this.markConnected(url.searchParams.get("p") || "", url.searchParams.get("user") || ""); return json({ ok: true }); }
@@ -776,8 +796,8 @@ export class Hub {
     if (!auth) return json({ error: "unauthorized" }, 401);
     const row = this.ctx.storage.sql.exec("SELECT name,title,created,created_by,test_signin,share_hash FROM projects WHERE name=?", project).toArray()[0];
     if (!row) return json({ error: "not found" }, 404);
-    const members = await this.memberRows(project), ownerCount = members.filter(member => member.role === "owner").length;
-    return json({ user: auth.user, role: auth.member.role, project: row, members, ownerCount });
+    const seen = {}, members = await this.memberRows(project, seen), ownerCount = members.filter(member => member.role === "owner").length;
+    return json({ user: auth.user, role: auth.member.role, project: row, members, ownerCount, today: seen.today || 0 });
   }
 
   async deviceData(request, code) {

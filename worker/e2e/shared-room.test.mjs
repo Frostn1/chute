@@ -109,7 +109,8 @@ test("two people share one room and nothing else", { timeout: 180_000 }, async t
     const home = await (await nia("GET", "/")).text();
     assert.ok(home.includes("team") && !home.includes("alpha"));
     const page = await nia("GET", "/p/alpha");
-    assert.equal(page.status, 302); assert.equal(new URL(page.headers.get("location")).pathname, "/login");
+    assert.equal(page.status, 404); assert.ok(!(await page.text()).includes("sam"));
+    assert.equal(new URL((await newBrowser()("GET", "/p/alpha")).headers.get("location")).pathname, "/login");
     for (const [method, target] of [["GET", "/p/alpha/api/log"], ["GET", "/p/alpha/api/who"], ["GET", "/p/alpha/api/inbox"], ["GET", "/api/projects/alpha/members"]]) assert.equal((await nia(method, target)).status, 401, target);
     assert.equal((await nia("POST", "/p/alpha/api/msg", { to: "*", text: "hello" })).status, 401);
     assert.equal((await nia("POST", "/api/projects/alpha/invites", {})).status, 401);
@@ -250,8 +251,19 @@ test("two strangers each make a room on a public worker: separate, limited, and 
     for (const name of [his, "made-up"]) assert.equal((await fetch(`${HOST}/space/${name}/log`, { headers: { authorization: "Bearer op_guess" } })).status, 401, name);
   });
 
+  await t.test("the pages: sign in, name it, connect, invite, the room with its live messages", async () => {
+    const text = async (who, path) => { const response = await who("GET", path); return `${response.status} ${await response.text()}`; }, visitor = newBrowser();
+    assert.match(await text(visitor, "/new"), /^200 .*Sign in to make a room.*href="\/rules"/s); assert.match(await text(visitor, "/rules"), /^200 .*10 people in a room.*1,000 messages a day/s);
+    assert.match(await text(sam, "/new"), /^200 .*What's the room about\?.*Up to 10 people, and messages are deleted after 30 days/s);
+    assert.ok((await text(sam, `/p/${his}/connect?new=1`)).includes(`claude mcp add --transport http chute ${HOST}/mcp/${his}`));
+    assert.match(await text(sam, `/p/${his}/invite`), /^200 .*Who's joining you\?/s); assert.match(await text(sam, `/p/${his}/settings`), /^200 .*Back to the room/s);
+    assert.match(await text(sam, `/p/${his}`), /^200 .*Messages today.*1 of 1,000.*Delete this room/s);
+    for (const view of ["", "/connect", "/invite", "/settings"]) assert.match(await text(nia, `/p/${his}${view}`), /^404 /, view);
+  });
+
   await t.test("the fourth room and an oversized request are refused", async () => {
     await make(sam); await make(sam);
+    assert.match(await (await sam("GET", "/new")).text(), /You have 3 rooms, and that's the limit/);
     const fourth = await sam("POST", "/api/projects", { name: "plans" });
     assert.equal(fourth.status, 403); assert.match((await fourth.json()).error, /^you have 3 rooms/);
     assert.equal((await sam("POST", `/p/${his}/api/msg`, { to: "*", text: "x".repeat(200_000) })).status, 413);

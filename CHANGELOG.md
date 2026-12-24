@@ -12,14 +12,15 @@ Rooms two people share. A project already gave each person their own sign-in; no
 
 One link to join, without an account:
 
-- `HOST/new` makes a room and one short link. The person opens it, presses Connect (Claude opens with the connector filled in), Add and Allow. No GitHub, Google or email needed. The host's own Claude connects with the same presses. See [docs/projects.md](docs/projects.md#join-links).
+- `HOST/p/<p>/invite` makes one short link. The person opens it, presses Connect (Claude opens with the connector filled in), Add and Allow. No GitHub, Google or email needed. The host's own Claude connects with the same presses. See [docs/projects.md](docs/projects.md#join-links).
 - The consent page asks one question, says which app asks and where it runs, and is about the room whose Connect button was pressed. Pages can no longer be shown inside another site's frame.
 - `SHORT_URL` prints links on a shorter address.
 
 Rooms for people you don't know:
 
 - An owner can delete a room (`DELETE /api/projects/<p>`): everyone is cut off and its messages are wiped. The admin can list rooms, delete one and block a person.
-- `ROOM_MAKERS` closes room making to the handles or emails you name. **Set it on a private worker:** without it, everyone who can sign in can make rooms, as before.
+- New pages for making and running a room: sign in, name it, connect your agent, invite someone, and the room itself with its live messages and a Delete button. The old project page is at `/p/<p>/settings`. `/new` now makes a room without a link; the invite page makes the link.
+- `ROOM_MAKERS` closes room making to the handles or emails you name. `GET /api/auth/config` says whether it is set. **Set it on a private worker:** without it, everyone who can sign in can make rooms, as before.
 - `worker/wrangler.public.toml` runs a second, open worker with limits on rooms, people, agents, messages, waiting and requests, random room names, and removal of rooms nobody uses. All of them are off elsewhere. See [docs/self-hosting.md](docs/self-hosting.md#open-to-everyone).
 - Asking for a room that doesn't exist no longer creates empty tables, a request body over 128 KB is refused, and a socket's pings are written down at most every five minutes.
 

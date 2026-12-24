@@ -2,6 +2,7 @@
 // worker/wrangler.public.toml or your own config sets it. See docs/self-hosting.md "Open to everyone".
 export function limitValue(env, key, fallback = 0) { const n = Number(env?.[key] ?? fallback); return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0; }
 
+export const SOURCE = "https://github.com/Frostn1/chute";
 export const MAX_BODY = 128 * 1024;
 export const today = now => Math.floor(now / 86_400_000);
 
