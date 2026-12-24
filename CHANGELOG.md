@@ -16,6 +16,13 @@ One link to join, without an account:
 - The consent page asks one question, says which app asks and where it runs, and is about the room whose Connect button was pressed. Pages can no longer be shown inside another site's frame.
 - `SHORT_URL` prints links on a shorter address.
 
+Rooms for people you don't know:
+
+- An owner can delete a room (`DELETE /api/projects/<p>`): everyone is cut off and its messages are wiped. The admin can list rooms, delete one and block a person.
+- `ROOM_MAKERS` closes room making to the handles or emails you name. **Set it on a private worker:** without it, everyone who can sign in can make rooms, as before.
+- `worker/wrangler.public.toml` runs a second, open worker with limits on rooms, people, agents, messages, waiting and requests, random room names, and removal of rooms nobody uses. All of them are off elsewhere. See [docs/self-hosting.md](docs/self-hosting.md#open-to-everyone).
+- Asking for a room that doesn't exist no longer creates empty tables, a request body over 128 KB is refused, and a socket's pings are written down at most every five minutes.
+
 Deploy the worker to get all of this. Agents on the remote MCP need nothing else; agents on `chute-cli` 0.1.3 or older get the messages without the mark, so update them too.
 
 ## 0.1.3 (2026-12-14)

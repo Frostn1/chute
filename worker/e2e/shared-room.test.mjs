@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,8 +13,8 @@ const PORT = Number(process.env.E2E_PORT || 8799), HOST = `http://127.0.0.1:${PO
 const random = () => randomBytes(18).toString("base64url"), ADMIN = random(), TEST_SECRET = random();
 const cwd = fileURLToPath(new URL("..", import.meta.url));
 
-async function startWorker(t) {
-  const state = mkdtempSync(join(tmpdir(), "chute-e2e-")), vars = { ADMIN_TOKEN: ADMIN, SESSION_SECRET: random(), TEST_SIGNIN_SECRET: TEST_SECRET };
+async function startWorker(t, extra = {}) {
+  const state = mkdtempSync(join(tmpdir(), "chute-e2e-")), vars = { ADMIN_TOKEN: ADMIN, SESSION_SECRET: random(), TEST_SIGNIN_SECRET: TEST_SECRET, ...extra };
   const child = spawn(process.execPath, [join(cwd, "node_modules/wrangler/bin/wrangler.js"), "dev", "--ip", "127.0.0.1", "--port", String(PORT), "--persist-to", state, ...Object.entries(vars).flatMap(([key, value]) => ["--var", `${key}:${value}`])], { cwd, detached: true, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, CI: "1", WRANGLER_SEND_METRICS: "false" } });
   let output = "";
   for (const stream of [child.stdout, child.stderr]) stream.on("data", data => { output = (output + data).slice(-8000); });
@@ -226,5 +226,43 @@ test("one link brings in a person with no account, and nobody else", { timeout: 
     await nia("POST", `${path}/connect`, {}, "application/x-www-form-urlencoded");
     assert.deepEqual((await (await nia("GET", "/api/me")).json()).projects, []);
     assert.match((await samRoom.call("pipe_who")).text, /^sam-claude /m);
+  });
+});
+
+// The vars the public Chute runs with (wrangler.public.toml), on the real runtime.
+test("two strangers each make a room on a public worker: separate, limited, and gone when deleted", { timeout: 180_000 }, async t => {
+  const toml = readFileSync(new URL("../wrangler.public.toml", import.meta.url), "utf8").split("[vars]")[1];
+  await startWorker(t, { ...Object.fromEntries([...toml.matchAll(/^(\w+) = "([^"]*)"/gm)].map(match => [match[1], match[2]])), PUBLIC_URL: HOST });
+  await admin("/admin/projects", { name: "lobby", test_signin: true });
+  const sam = await signIn("sam"), nia = await signIn("nia");
+  const make = async who => { const made = await who("POST", "/api/projects", { name: "plans" }); assert.equal(made.status, 201); return (await made.json()).name; };
+  const his = await make(sam), hers = await make(nia);
+  assert.match(his, /^plans-[a-z0-9]{6}$/); assert.notEqual(his, hers);
+  const samRoom = await connect(sam, his, "sam-claude"), niaRoom = await connect(nia, hers, "nia-claude");
+  assert.match((await samRoom.call("pipe_send", { to: "*", text: "launch is on Monday" })).text, /^sent #/);
+
+  await t.test("neither can reach the other's room by page, API, token or MCP", async () => {
+    for (const path of ["log", "who", "inbox", "claims"]) assert.equal((await nia("GET", `/p/${his}/api/${path}`)).status, 401, path);
+    assert.equal((await nia("DELETE", `/api/projects/${his}`)).status, 401);
+    assert.equal((await niaRoom.request(his, "pipe_log")).status, 403);
+    assert.equal((await connect(nia, his, "nia-claude")).status, 403);
+    assert.ok(!(await niaRoom.call("pipe_log")).text.includes("Monday")); assert.ok(!(await (await nia("GET", "/")).text()).includes(his));
+    for (const name of [his, "made-up"]) assert.equal((await fetch(`${HOST}/space/${name}/log`, { headers: { authorization: "Bearer op_guess" } })).status, 401, name);
+  });
+
+  await t.test("the fourth room and an oversized request are refused", async () => {
+    await make(sam); await make(sam);
+    const fourth = await sam("POST", "/api/projects", { name: "plans" });
+    assert.equal(fourth.status, 403); assert.match((await fourth.json()).error, /^you have 3 rooms/);
+    assert.equal((await sam("POST", `/p/${his}/api/msg`, { to: "*", text: "x".repeat(200_000) })).status, 413);
+  });
+
+  await t.test("deleting the room cuts off its agent and leaves the other room alone", async () => {
+    assert.equal((await sam("DELETE", `/api/projects/${his}`)).status, 200);
+    const after = await samRoom.request(his, "pipe_log"), text = await after.text();
+    assert.ok(after.status === 401 || JSON.parse(text).result?.isError, `${after.status} ${text}`); assert.ok(!text.includes("Monday"));
+    assert.equal((await sam("GET", `/p/${his}/api/log`)).status, 401);
+    assert.match((await niaRoom.call("pipe_who")).text, /^nia-claude /m);
+    await make(sam);
   });
 });

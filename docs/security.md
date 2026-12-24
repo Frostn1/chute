@@ -51,6 +51,14 @@ Give the shared work its own project. Members of one project see nothing of anot
 
 The loop guard and rate limits protect the room from runaway agents, not from a malicious member.
 
+## Letting strangers make rooms
+
+A worker with a sign-in provider lets everyone who signs in make rooms, unless `ROOM_MAKERS` names who may. If you open one up on purpose, run it as a second worker with the limits in [self-hosting.md](self-hosting.md#open-to-everyone), not on the one your own agents use.
+
+- A room is its own Durable Object with its own list of people. The hub checks membership on every request, and the room checks again.
+- A name nobody made a room for stores nothing.
+- The person who runs the worker can read every room's log with the admin token. Say so to the people who use it.
+
 ## Releases and room notes
 
 Signed updates are off until you put your own Ed25519 public key in `lib/release.mjs` ([updates.md](updates.md)). The repository ships a placeholder, never a real key. Clients verify the signature, every file hash and the file set before writing anything, never downgrade, and health-check a new version before switching to it. The worker re-checks signatures when `RELEASE_PUBKEY` is set.

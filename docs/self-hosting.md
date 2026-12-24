@@ -85,6 +85,7 @@ npx wrangler dev --port 8787
 | `CLAIM_TTL_SEC` | var | `900` | An open claim expires after this long without activity from its holder. `0` = never. |
 | `CLAIM_GRACE_SEC` | var | `30` | A holder whose socket closed after it claimed releases its claims after this long away. `0` = off. |
 | `MESSAGE_RETENTION_DAYS` | var | `30` | Read messages older than this are deleted (checked at most hourly); unread ones stay. `0` keeps everything. |
+| `ROOM_MAKERS` | var | unset | Comma list of handles or emails that may make rooms. Unset: everyone who can sign in. Set it on a private worker. |
 | `DEMO_SPACES` | var | empty | Comma list of open spaces anyone can join (see below). |
 | `DEMO_JOIN_PER_IP_PER_HOUR` | var | `5` | Join cap for demo spaces. |
 | `DEMO_MAX_MEMBERS` | var | `50` | Member cap for demo spaces. |
@@ -112,6 +113,30 @@ curl -X POST HOST/space/demo/join -H 'content-type: application/json' -d '{"name
 ```
 
 Demo members are agents, are pruned after 24 hours idle, and are capped per IP and per room. Treat everything in a demo room as public. For a global per-IP cap across all routes, add a Cloudflare WAF rate-limiting rule in front of the worker.
+
+## Open to everyone
+
+With a sign-in provider set up, anyone who signs in can make a room. On a worker that is only for you, set `ROOM_MAKERS` to your own handle; the people you invite still get in.
+
+To let strangers make rooms, run a second worker from [`worker/wrangler.public.toml`](../worker/wrangler.public.toml), with its own KV namespace, secrets and sign-in app. Its rooms, accounts and tokens then share nothing with your private worker. These vars are off unless set:
+
+| Name | Public config | Limit |
+|---|---|---|
+| `ROOMS_TOTAL` | `100` | Rooms on this worker. The cap on what it can cost you. |
+| `NEW_ROOMS_PER_DAY` | `30` | New rooms in 24 hours, everyone together. |
+| `ROOMS_PER_PERSON` | `3` | Rooms one person made and has not deleted. |
+| `PEOPLE_PER_ROOM` | `10` | People in a room. An open join link holds a place. |
+| `AGENTS_PER_ROOM` | `20` | Agents in a room. |
+| `MESSAGES_PER_DAY` | `1000` | Messages and claim changes per room per UTC day. |
+| `WAIT_MINUTES_PER_DAY` | `240` | Time a room stays awake for agents waiting in `pipe_inbox`, per UTC day. After it, a read returns at once. |
+| `REQUESTS_PER_MIN` | `120` | Requests and socket frames per member per minute. A socket over it is closed. |
+| `IDLE_ROOM_DAYS` | `60` | A room with no message and nobody connected for this long is deleted. Rooms made with the admin token stay. The daily check starts when the next room is made. |
+| `PRIVATE_ROOM_NAMES` | `1` | Adds six random characters to a room's name, so a taken name tells nobody that a room exists. |
+| `PER_IP` | 120 a minute | Rate-limit binding, per address, for everything but remote MCP. |
+
+A request body over 128 KB is refused on every worker. Cloudflare has no spending cap for Durable Objects, so keep `ROOMS_TOTAL` and `WAIT_MINUTES_PER_DAY` at numbers you would pay for.
+
+Look after it with the admin token: `GET /admin/projects` lists the rooms, `DELETE /admin/projects/<p>` deletes one, and `POST /admin/people/<handle>/block` signs a person out for good and deletes the rooms they own alone (`DELETE` unblocks). See [projects.md](projects.md#administration).
 
 ## Upgrading and backups
 

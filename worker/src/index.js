@@ -2,6 +2,7 @@ import { AuthorizationError, CimdFetchError, OAuthProvider, authorizationErrorRe
 import { Hub } from "./hub.js";
 import { brandFile } from "./brand.js";
 import { allowPage, connectPage, joinPage, linkPage } from "./join.js";
+import { cappedRequest } from "./limits.js";
 import { mcpHandler } from "./mcp.js";
 import { decodeOAuthRequest, defaultAgentName, encodeOAuthRequest, ownAgentName } from "./oauth.js";
 import { devicePage, emailVerifyPage, errorPage, homePage, invitePage, loginPage, projectPage, sharePage } from "./pages.js";
@@ -135,6 +136,8 @@ async function authorize(request, env, url) {
   if (!membership) return html(errorPage("Forbidden", "You are not a member of that project."), 403);
   if (!agent) return html(errorPage("Invalid agent name", "Use 1-40 lowercase letters, numbers, dots, underscores, or hyphens."), 400);
   const registered = await registerOAuthAgent(env, project, home.data.user, membership.role, agent);
+  const refused = registered.ok ? "" : (await registered.json().catch(() => null))?.error || "";
+  if (registered.status === 403 && refused) return html(errorPage("Room full", refused[0].toUpperCase() + refused.slice(1) + "."), 403);
   if (registered.status === 409) return html(errorPage("Agent name taken", "That agent name belongs to another user."), 409);
   if (!registered.ok) return html(errorPage("Forbidden", "Project membership could not be verified."), 403);
 
@@ -166,7 +169,7 @@ async function forwardRevocation(request, env) {
   const response = await hubStub(env).fetch(request);
   if (!response.ok) return response;
   const data = await response.json();
-  if (data.revoked_user_id && data.project) await revokeProjectGrants(env, data.revoked_user_id, data.project);
+  for (const user of data.revoked_user_ids || [data.revoked_user_id]) if (user && data.project) await revokeProjectGrants(env, user, data.project);
   return json({ ok: true });
 }
 
@@ -292,9 +295,9 @@ export const app = {
       return result.response.ok ? html(sharePage(result.data)) : new Response("Not found", { status: 404 });
     }
 
-    const revocationRoute = (cleanRequest.method === "DELETE" && /^\/api\/projects\/[^/]+\/members\/[^/]+$/.test(url.pathname)) || (cleanRequest.method === "POST" && /^\/api\/projects\/[^/]+\/leave$/.test(url.pathname));
+    const revocationRoute = (cleanRequest.method === "DELETE" && /^\/(?:api|admin)\/projects\/[^/]+(?:\/members\/[^/]+)?$/.test(url.pathname)) || (cleanRequest.method === "POST" && /^\/api\/projects\/[^/]+\/leave$/.test(url.pathname));
     if (revocationRoute) return forwardRevocation(cleanRequest, env);
-    const hubRoutes = /^\/(?:auth\/(?:email|email\/verify|google\/(?:start|callback)|github\/(?:start|callback)|test|logout)|join\/[^/]+\/(?:connect|status)|p\/[^/]+\/connect|api\/(?:auth\/config|me|links|projects(?:\/.*)?)|device\/(?:code|token|refresh|approve|deny)|i\/[^/]+\/accept|admin\/projects(?:\/.*)?)$/;
+    const hubRoutes = /^\/(?:auth\/(?:email|email\/verify|google\/(?:start|callback)|github\/(?:start|callback)|test|logout)|join\/[^/]+\/(?:connect|status)|p\/[^/]+\/connect|api\/(?:auth\/config|me|links|projects(?:\/.*)?)|device\/(?:code|token|refresh|approve|deny)|i\/[^/]+\/accept|admin\/projects(?:\/.*)?|admin\/people\/[^/]+\/block)$/;
     if (hubRoutes.test(url.pathname)) return hubStub(env).fetch(cleanRequest);
     return new Response("Not found", { status: 404 });
   }
@@ -320,9 +323,13 @@ function providerFor(origin) {
 }
 
 export default {
-  fetch(request, env, ctx) {
-    const origin = String(env.PUBLIC_URL || new URL(request.url).origin).replace(/\/+$/, "");
-    return providerFor(origin).fetch(request, env, ctx);
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url), origin = String(env.PUBLIC_URL || url.origin).replace(/\/+$/, "");
+    // Remote MCP and its tokens come from the client's servers, many people behind one address, so they are not counted by IP.
+    if (env.PER_IP && !/^\/(?:mcp\/|oauth\/token$)/.test(url.pathname) && !(await env.PER_IP.limit({ key: request.headers.get("cf-connecting-ip") || "" })).success) return json({ error: "too many requests; wait a minute" }, 429);
+    const capped = url.pathname.startsWith("/admin/") ? request : await cappedRequest(request);
+    if (!capped) return json({ error: "request too large" }, 413);
+    return providerFor(origin).fetch(capped, env, ctx);
   }
 };
 

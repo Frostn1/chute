@@ -1,5 +1,6 @@
 import { AUTO_TASK, TOUCH_NOTICE_MS, briefedLine, briefings, claimConflicts, claimRefused, computeHop, touchedNotice, touchedPlan, interruptDenied, isOutside, isPleasantry, isUrgent, mayInterrupt, outsideDenied, rateCheck, secretIn, secretRefused } from "../../lib/guard.mjs";
 import { catchupSummary, decisionSummary } from "../../lib/format.mjs";
+import { MAX_BODY, MinuteCount, limitValue, today } from "./limits.js";
 import { protocolToken } from "./tokens.js";
 import { viewPage } from "./view.js";
 
@@ -11,7 +12,7 @@ const KINDS = new Set(["msg", "question", "answer", "correction", "progress", "a
 const MEMBER_KINDS = new Set(["agent", "human", "viewer"]);
 const AUX_PROVIDERS = new Set(["hub", "hub-probe", "selftest"]);
 // Limits read from worker vars ("0" = off). See docs/protocol.md "Rate limits".
-export function limitValue(env, key, fallback = 0) { const n = Number(env?.[key] ?? fallback); return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0; }
+export { limitValue };
 export function demoSpaces(env) { return String(env?.DEMO_SPACES || "").split(",").map(item => item.trim()).filter(Boolean); }
 const clientIp = request => request.headers.get("cf-connecting-ip") || "";
 const hex = bytes => [...bytes].map(x => x.toString(16).padStart(2, "0")).join("");
@@ -27,7 +28,16 @@ export class Space {
   constructor(ctx, env) {
     this.ctx = ctx;
     this.env = env;
-    const sql = ctx.storage.sql;
+    this.waiters = new Map();
+    this.minute = new MinuteCount();
+    // Anyone can ask for a room by name; only one that an admin or the hub set up gets tables, so a made-up name stores nothing.
+    this.ready = !!ctx.storage.sql.exec("SELECT 1 FROM sqlite_master WHERE type='table' AND substr(name,1,4)<>'_cf_' LIMIT 1").toArray()[0];
+    if (this.ready) this.setup();
+  }
+
+  setup() {
+    this.ready = true;
+    const sql = this.ctx.storage.sql;
     sql.exec("CREATE TABLE IF NOT EXISTS members(name TEXT PRIMARY KEY, kind TEXT NOT NULL, token_hash TEXT UNIQUE NOT NULL, created INTEGER NOT NULL)");
     const memberColumns = new Set(sql.exec("PRAGMA table_info(members)").toArray().map(row => row.name));
     if (!memberColumns.has("user_id")) sql.exec("ALTER TABLE members ADD COLUMN user_id TEXT");
@@ -51,12 +61,15 @@ export class Space {
     sql.exec("CREATE TABLE IF NOT EXISTS view_codes(hash TEXT PRIMARY KEY, name TEXT NOT NULL, expires INTEGER NOT NULL, session INTEGER NOT NULL)");
     sql.exec("CREATE TABLE IF NOT EXISTS claims(id INTEGER PRIMARY KEY AUTOINCREMENT, agent TEXT NOT NULL, task TEXT NOT NULL, files TEXT NOT NULL, status TEXT NOT NULL, note TEXT, created INTEGER NOT NULL, last_hb INTEGER NOT NULL, closed INTEGER)");
     sql.exec("CREATE TABLE IF NOT EXISTS claim_waiters(claim_id INTEGER NOT NULL, agent TEXT NOT NULL, PRIMARY KEY(claim_id,agent))");
-    this.waiters = new Map();
   }
 
   async fetch(request) {
     const url = new URL(request.url);
     const parts = url.pathname.split("/").filter(Boolean);
+    if (!this.ready) {
+      if (request.headers.get("x-pipe-admin") !== "1" && !(parts[2] === "join" && demoSpaces(this.env).includes(parts[1]))) return new Response(parts[2] === "join" ? "Not found" : "Unauthorized", { status: parts[2] === "join" ? 404 : 401 });
+      this.setup();
+    }
     if (parts[0] === "internal") return this.internal(request, parts[1] || "");
     const space = decodeURIComponent(parts[0] === "admin" ? (parts[2] || "") : (parts[1] || ""));
     if (parts[0] === "admin") { const action = parts[3] || "", name = decodeURIComponent(parts[4] || ""); if (action === "release" || action === "notes") return this.adminContent(request, action, space); return this.admin(request, name); }
@@ -66,11 +79,13 @@ export class Space {
     if (suffix === "join") return this.demoJoin(request, space);
     const external = await this.contextMember(request);
     if (external?.conflict) return json({ error: "member name belongs to another user" }, 409);
+    if (external?.full) return json({ error: "this room has as many agents as it can hold" }, 403);
     if (!suffix && url.searchParams.has("code")) return this.redeemViewCode(url, space);
     // ?token= / ?access_token= are what clients before the subprotocol sent; they still work but leak into logs.
     const token = suffix === "ws" ? (protocolToken(request) || url.searchParams.get("token") || url.searchParams.get("access_token")) : this.bearer(request);
     const member = external || await this.authenticate(token) || (["", "ws"].includes(suffix) ? await this.viewSession(request) : null);
     if (!member) return new Response("Unauthorized", { status: 401 });
+    if (this.minute.over(member.name, limitValue(this.env, "REQUESTS_PER_MIN"))) return json({ error: "too many requests; wait a minute" }, 429);
     if (suffix === "view" && request.method === "POST") return this.viewCode(member, space);
     if (member.kind === "viewer" && !["", "ws", "log", "claims", "notes"].includes(suffix)) return new Response("Forbidden", { status: 403 });
     if (!suffix) {
@@ -82,11 +97,15 @@ export class Space {
     if (suffix === "inbox" && request.method === "GET") {
       // ?wait=<seconds> holds an empty read until a message reaches this member: the remote MCP's pipe_inbox waits here.
       const wait = Math.min(60, Number(url.searchParams.get("wait")) || 0);
-      if (wait > 0 && !this.inbox(member.name).length) await new Promise(resolve => {
-        const waiting = this.waiters.get(member.name) || this.waiters.set(member.name, new Set()).get(member.name);
-        const done = () => { clearTimeout(timer); waiting.delete(done); resolve(); }, timer = setTimeout(done, wait * 1000);
-        waiting.add(done);
-      });
+      if (wait > 0 && !this.inbox(member.name).length && this.startWait()) {
+        await new Promise(resolve => {
+          const waiting = this.waiters.get(member.name) || this.waiters.set(member.name, new Set()).get(member.name);
+          const done = () => { clearTimeout(timer); waiting.delete(done); resolve(); }, timer = setTimeout(done, wait * 1000);
+          waiting.add(done);
+        });
+        if (!this.ready) return new Response("Unauthorized", { status: 401 });
+        this.endWait();
+      }
       return json({ messages: this.inbox(member.name) });
     }
     if (suffix === "ack" && request.method === "POST") return this.httpAck(request, member);
@@ -117,6 +136,8 @@ export class Space {
     if (!projectMember) return null;
     const existing = this.ctx.storage.sql.exec("SELECT name,user_id,kind,created FROM members WHERE name=?", value.member).toArray()[0];
     if (existing && existing.user_id && existing.user_id !== value.user_id) return { conflict: true };
+    const most = existing ? 0 : limitValue(this.env, "AGENTS_PER_ROOM");
+    if (most && this.ctx.storage.sql.exec("SELECT COUNT(*) AS n FROM members WHERE kind='agent' AND user_id<>'system'").toArray()[0].n >= most && value.kind === "agent") return { full: true };
     if (!existing) this.ctx.storage.sql.exec("INSERT INTO members(name,kind,token_hash,created,user_id) VALUES(?,?,?,?,?)", value.member, value.kind, `ext:${value.member}`, Date.now(), value.user_id);
     else this.ctx.storage.sql.exec("UPDATE members SET kind=?,user_id=? WHERE name=?", value.kind, value.user_id, value.member);
     return { name: value.member, kind: value.kind, user_id: value.user_id, role: projectMember.role, parent: null, external: true };
@@ -191,12 +212,49 @@ export class Space {
       this.metaSet("project", body.project);
       return json({ ok: true });
     }
+    // The last sign of life in this room: a message, a socket, or an agent that joined.
+    if (request.method === "GET" && action === "active") return json({ last: sql.exec("SELECT MAX(t) AS t FROM (SELECT MAX(ts) AS t FROM msgs UNION ALL SELECT MAX(last_seen) FROM presence UNION ALL SELECT MAX(created) FROM members)").toArray()[0].t || 0, online: this.presence().some(member => member.online) });
+    if (request.method === "POST" && action === "destroy") { await this.destroy(); return json({ ok: true }); }
     if (request.method === "POST" && action === "post") {
       if (!NAME.test(body.from || "") || !KINDS.has(body.kind || "status") || typeof body.text !== "string" || !body.text || body.text.length > 8000 || typeof body.key !== "string" || !body.key) return json({ error: "invalid post" }, 400);
       const envelope = this.logOnly(body.from, body.kind || "status", body.text, body.key);
       return json({ envelope, deduped: !envelope });
     }
     return new Response("Method not allowed", { status: 405 });
+  }
+
+  // The room is deleted: everyone is cut off and nothing of it stays.
+  async destroy() {
+    this.ready = false;
+    for (const ws of this.ctx.getWebSockets()) try { ws.close(1008, "room deleted"); } catch {}
+    for (const waiting of this.waiters.values()) for (const wake of [...waiting]) wake();
+    this.waiters.clear(); this.waiting = 0;
+    await this.ctx.storage.deleteAlarm();
+    await this.ctx.storage.deleteAll();
+  }
+
+  // Counters for the current UTC day. Yesterday's row is overwritten, so each key keeps one row.
+  dayCount(key) { const [day, n] = String(this.metaGet(`day:${key}`) || "").split(":").map(Number); return day === today(Date.now()) ? n : 0; }
+  dayAdd(key, n) { this.metaSet(`day:${key}`, `${today(Date.now())}:${this.dayCount(key) + n}`); }
+
+  // A waiting inbox read keeps the room awake, which is nearly all a hosted room costs. WAIT_MINUTES_PER_DAY caps the time
+  // one room spends that way; after it a read returns at once. Reads that wait at the same time count once.
+  startWait() {
+    const most = limitValue(this.env, "WAIT_MINUTES_PER_DAY") * 60;
+    if (most && this.dayCount("waited") + (this.waiting ? (Date.now() - this.waitingSince) / 1000 : 0) >= most) return false;
+    if (!this.waiting) { this.waiting = 0; this.waitingSince = Date.now(); }
+    this.waiting++;
+    return true;
+  }
+  endWait() { if (--this.waiting === 0 && limitValue(this.env, "WAIT_MINUTES_PER_DAY")) this.dayAdd("waited", Math.ceil((Date.now() - this.waitingSince) / 1000)); }
+
+  // MESSAGES_PER_DAY counts messages and claim changes, because both are stored.
+  dayFull() {
+    const most = limitValue(this.env, "MESSAGES_PER_DAY");
+    if (!most) return null;
+    if (this.dayCount("messages") >= most) return { error: `this room has used its ${most} messages for today; it opens again at 00:00 UTC` };
+    this.dayAdd("messages", 1);
+    return null;
   }
 
   metaGet(key) { return this.ctx.storage.sql.exec("SELECT v FROM meta WHERE k=?", key).toArray()[0]?.v ?? null; }
@@ -328,15 +386,21 @@ export class Space {
   }
 
   async webSocketMessage(ws, data) {
+    if (!this.ready) return;
     const info = ws.deserializeAttachment();
     if (info.user_id && !["share", "demo"].includes(info.user_id) && !this.ctx.storage.sql.exec("SELECT 1 FROM project_members WHERE user_id=?", info.user_id).toArray()[0]) {
       try { ws.close(1008, "revoked"); } catch {}
       return;
     }
-    const now = Date.now();
-    this.ctx.storage.sql.exec("UPDATE presence SET last_seen=? WHERE name=?", now, info.name);
+    const now = Date.now(), size = typeof data === "string" ? data.length : data.byteLength;
+    if (size > MAX_BODY || this.minute.over(info.name, limitValue(this.env, "REQUESTS_PER_MIN"), now)) { try { ws.close(1008, "too many or too large frames"); } catch {} return; }
     let frame;
     try { frame = JSON.parse(typeof data === "string" ? data : new TextDecoder().decode(data)); } catch { return; }
+    // A ping proves the socket is alive, which is already known; it is written down at most every five minutes.
+    if (frame.type !== "ping" || now - (info.seen || 0) > 300_000) {
+      this.ctx.storage.sql.exec("UPDATE presence SET last_seen=? WHERE name=?", now, info.name);
+      ws.serializeAttachment({ ...info, seen: now });
+    }
     if (frame.type === "ping") return this.sendSocket(ws, { type: "pong" });
     if (frame.type === "status") {
       if (typeof frame.status !== "string" || frame.status.length > 120) return this.reject(ws, frame.cid, "bad_request", "invalid status");
@@ -360,9 +424,9 @@ export class Space {
     }
   }
 
-  webSocketClose(ws) { try { const name = ws.deserializeAttachment()?.name; if (name) this.ctx.storage.sql.exec("UPDATE presence SET last_seen=? WHERE name=?", Date.now(), name); } catch {} try { ws.close(); } catch {} this.broadcastPresence(); void this.ctx.storage.setAlarm(Date.now() + limitValue(this.env, "CLAIM_GRACE_SEC", 30) * 1000 + 1000); }
-  async alarm() { this.expireClaims(Date.now()); }
-  webSocketError(ws) { try { const name = ws.deserializeAttachment()?.name; if (name) this.ctx.storage.sql.exec("UPDATE presence SET last_seen=? WHERE name=?", Date.now(), name); } catch {} this.broadcastPresence(); }
+  webSocketClose(ws) { if (!this.ready) return; try { const name = ws.deserializeAttachment()?.name; if (name) this.ctx.storage.sql.exec("UPDATE presence SET last_seen=? WHERE name=?", Date.now(), name); } catch {} try { ws.close(); } catch {} this.broadcastPresence(); void this.ctx.storage.setAlarm(Date.now() + limitValue(this.env, "CLAIM_GRACE_SEC", 30) * 1000 + 1000); }
+  async alarm() { if (this.ready) this.expireClaims(Date.now()); }
+  webSocketError(ws) { if (!this.ready) return; try { const name = ws.deserializeAttachment()?.name; if (name) this.ctx.storage.sql.exec("UPDATE presence SET last_seen=? WHERE name=?", Date.now(), name); } catch {} this.broadcastPresence(); }
 
   async httpSend(request, member, space) {
     let body;
@@ -405,6 +469,8 @@ export class Space {
       if (!allowed.ok) return { error: "rate_limited", retry_after_ms: allowed.retry_after_ms };
       sql.exec("INSERT INTO rate(name,ts) VALUES(?,?)", sender.name, now);
     }
+    const full = this.dayFull();
+    if (full) return full;
     const names = sql.exec("SELECT name FROM members").toArray().map(x => x.name);
     const pleasantry = sender.kind === "agent" && target?.kind === "agent" && isPleasantry(text, names, kind);
     let parent = reply;
@@ -553,6 +619,8 @@ export class Space {
     const secret = this.shared() && secretIn(`${typeof body.task === "string" ? body.task : ""}\n${typeof body.note === "string" ? body.note : ""}`);
     if (secret) return json({ error: secretRefused(secret) }, 400);
     if (!["claim", "heartbeat", "done", "release", "changed", "touched"].includes(action)) return json({ error: "invalid action" }, 400);
+    const full = ["changed", "touched"].includes(action) ? null : this.dayFull();
+    if (full) return json(full, 429);
     const sql = this.ctx.storage.sql, now = Date.now();
     if (action === "changed") {
       if (!Array.isArray(body.files) || !body.files.length || body.files.some(file => typeof file !== "string") || typeof body.note !== "string" || !body.note.trim()) return json({ error: "changed needs files and a note" }, 400);
@@ -571,6 +639,8 @@ export class Space {
         if ((await this.store(member, { to: held.agent, kind: "msg", urgent: this.mayUrge(member, held.agent), text: touchedNotice(member.name, file, claims.get(held.id)) }, space, clientIp(request))).envelope) notified.push(held.agent);
       }
       let auto = plan.auto;
+      const used = plan.free.length ? this.dayFull() : null;
+      if (used) return json(used, 429);
       if (plan.free.length) {
         if (auto) sql.exec("UPDATE claims SET files=?,last_hb=? WHERE id=?", JSON.stringify([...new Set([...auto.files, ...plan.free])].slice(0, 100)), now, auto.id);
         else { sql.exec("INSERT INTO claims(agent,task,files,status,note,created,last_hb,closed) VALUES(?,?,?,'open',NULL,?,?,NULL)", member.name, AUTO_TASK, JSON.stringify(plan.free), now, now); auto = { id: sql.exec("SELECT last_insert_rowid() AS id").toArray()[0].id }; this.logOnly(member.name, "status", `claimed: ${AUTO_TASK} [${plan.free.join(", ")}]`, `claim:${auto.id}:touched:${now}`); }
